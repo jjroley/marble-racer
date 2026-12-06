@@ -2,7 +2,7 @@ import type { RaceResult, SaveData, StandingRow } from '../core/save';
 import { FINAL_WINS_NEEDED, SCORING } from '../core/save';
 import { TRAITS, TRAIT_IDS } from '../core/types';
 import { TRACKS, trackById } from '../game/tracks';
-import { ALL_IDS, nextFixture, nextRaceFor, progressLabel, seasonResults } from '../league/league';
+import { ALL_IDS, nextFixture, nextRaceFor, progressLabel, seasonResults, standingsAt } from '../league/league';
 import { PLAYER_ID } from '../league/roster';
 import { marbleOf } from '../league/runner';
 import { aggregate, form, headToHead, pct, raceRecords, standings, trackRecords, type Agg } from '../league/stats';
@@ -56,9 +56,10 @@ export function hubPage({ save }: Ctx): string {
       <a class="link" href="#standings-${s.n}">Final regular-season standings</a></div>`, 'gold');
   } else if (fx) {
     const t = trackById(fx.track);
+    const dayTable = standingsAt(save, s.n, fx), dayRank = rankMap(dayTable), dayRow = new Map(dayTable.map(r => [r.id, r]));
     const lines = fx.marbles.map(id => {
-      const r = row.get(id)!;
-      const right = fx.phase === 'final' ? pips(s.finalWins[id] ?? 0, FINAL_WINS_NEEDED) : `<em>${ord(rank.get(id)!)} · ${r.pts} pts</em>`;
+      const r = dayRow.get(id)!;
+      const right = fx.phase === 'final' ? pips(s.finalWins[id] ?? 0, FINAL_WINS_NEEDED) : `<em>${ord(dayRank.get(id)!)} · ${r.pts} pts</em>`;
       return `<li class="${id === PLAYER_ID ? 'me' : ''}">${mlink(save, id)}${right}</li>`;
     }).join('');
     const mine = fx.phase === 'regular' && !fx.marbles.includes(PLAYER_ID) ? nextRaceFor(save, PLAYER_ID) : -1;
@@ -66,6 +67,7 @@ export function hubPage({ save }: Ctx): string {
       <p class="lbl">Up next · ${fxLabel(fx)}${fx.marbles.includes(PLAYER_ID) ? ' · <b class="you">You are racing</b>' : ''}</p>
       <h2 class="num track-name">${esc(t.name)}</h2><p class="sub">${esc(t.blurb)}</p>
       <ol class="lineup">${lines}</ol>
+      ${fx.phase === 'regular' ? `<p class="sub">Places as of the start of Matchday ${fx.day}${fx.day === 1 ? ` of Round ${fx.round}` : ''}</p>` : ''}
       <button type="button" class="cta" data-act="watch">Watch race</button>
       <div class="row wrap"><button type="button" class="pill-btn" data-act="sim" data-n="1">Sim this race</button>
       ${mine > 0 ? `<button type="button" class="pill-btn" data-act="sim" data-n="${mine - s.next}">Sim to your race (${mine - s.next})</button>` : ''}

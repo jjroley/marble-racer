@@ -1,4 +1,4 @@
-import type { Fixture, RaceResult, SaveData, SeasonState } from '../core/save';
+import type { Fixture, RaceResult, SaveData, SeasonState, StandingRow } from '../core/save';
 import { FINAL_WINS_NEEDED } from '../core/save';
 import type { RaceEntry } from '../game/sim';
 import { TRACKS } from '../game/tracks';
@@ -104,3 +104,19 @@ export function nextRaceFor(save: SaveData, id: string): number {
   for (let i = s.next; i < s.fixtures.length; i++) if (s.fixtures[i].marbles.includes(id)) return i;
   return -1;
 }
+
+/**
+ * Regular-season results as they stood when this race's matchday began. Other races on the same
+ * matchday are left out, so every race that day is measured against the same table.
+ */
+export function matchdayBase(save: SaveData, season: number, fx: Pick<Fixture, 'phase' | 'round' | 'day'>): RaceResult[] {
+  return save.results.filter(r => r.season === season && r.phase === 'regular' &&
+    (fx.phase === 'final' || r.round < fx.round || (r.round === fx.round && r.day < fx.day)));
+}
+
+/** Standings at the start of the matchday, optionally with one race added on top. */
+export function standingsAt(save: SaveData, season: number, fx: Pick<Fixture, 'phase' | 'round' | 'day'>, plus?: RaceResult): StandingRow[] {
+  const base = matchdayBase(save, season, fx);
+  return standings(plus && plus.phase === 'regular' ? [...base, plus] : base, ALL_IDS);
+}
+export const ranksOf = (rows: StandingRow[]) => new Map(rows.map((r, i) => [r.id, i + 1]));

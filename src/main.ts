@@ -14,12 +14,11 @@ import { garageScreen, raceSheet, simOverlay } from './ui/screens';
 import { alertsPage, hubPage, historyPage, profilePage, racePage, standingsPage, statsPage, type UiState } from './ui/pages';
 import { $, html } from './ui/dom';
 import { ord, setUnread } from './ui/parts';
-import { loadSave, writeSave, requestPersistence, sanitize, type Fixture, type SaveData } from './core/save';
+import { loadSave, writeSave, requestPersistence, sanitize, type Fixture, type RaceResult, type SaveData } from './core/save';
 import type { TraitId } from './core/types';
-import { ALL_IDS, applyResult, newSeason, nextFixture, seasonResults, type ApplyOutcome } from './league/league';
+import { applyResult, newSeason, nextFixture, ranksOf, standingsAt, type ApplyOutcome } from './league/league';
 import { personalBests } from './league/records';
 import { makeSim, marbleOf, simulate, MAX_RACE_SECONDS } from './league/runner';
-import { standings } from './league/stats';
 
 const ui = $('#ui'), canvas = $<HTMLCanvasElement>('#c');
 let save: SaveData;
@@ -37,7 +36,6 @@ function notice(msg: string) {
   const n = html(`<div class="notice" role="status"></div>`); n.textContent = msg;
   document.body.appendChild(n); setTimeout(() => n.remove(), 3200);
 }
-const rankMap = () => save.season ? new Map(standings(seasonResults(save, save.season.n, 'regular'), ALL_IDS).map((r, i) => [r.id, i + 1])) : new Map<string, number>();
 
 // ---------- routing ----------
 function render() {
@@ -118,6 +116,8 @@ function backup() {
 }
 
 // ---------- racing ----------
+/** The season a fixture belongs to: stored on past results, otherwise the current season. */
+const seasonOf = (fx: Fixture) => (fx as Partial<RaceResult>).season ?? save.season?.n ?? 1;
 function fxInfo(fx: Fixture, mode: 'live' | 'replay') {
   const where = fx.phase === 'final' ? `Championship race ${fx.round}` : `R${fx.round} · MD${fx.day} · Race ${fx.slot}/5`;
   return `${mode === 'replay' ? 'Replay · ' : ''}${where} · ${trackById(fx.track).name}`;
@@ -126,7 +126,7 @@ function fxInfo(fx: Fixture, mode: 'live' | 'replay') {
 /** Standing plus best/average time on this race's track, computed once per race. */
 function cardInfo(fx: Fixture) {
   const s = save.season, track = trackById(fx.track);
-  const table = s ? standings(seasonResults(save, s.n, 'regular'), ALL_IDS) : [];
+  const table = s ? standingsAt(save, seasonOf(fx), fx) : [];
   const fmt = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`;
   const cache = new Map<string, { season: string; track: string }>();
   return (id: string) => {
@@ -168,12 +168,12 @@ function startRace(fx: Fixture, mode: 'live' | 'replay', playerTrait?: TraitId) 
   } else view.bind(sim);
   old?.free();
   hud!.cardFor = cardInfo(fx);
-  const table = save.season ? standings(seasonResults(save, save.season.n, 'regular'), ALL_IDS) : [];
+  const table = save.season ? standingsAt(save, seasonOf(fx), fx) : [];
   hud!.rankFor = id => { const i = table.findIndex(r => r.id === id); return i >= 0 && table[i].races ? ord(i + 1) : ''; };
   hud!.bind(sim, fxInfo(fx, mode));
   hud!.setView(save.settings.view);
   const back = location.hash || '#season';
-  session = { fx, mode, sim, before: rankMap(), back };
+  session = { fx, mode, sim, before: ranksOf(standingsAt(save, seasonOf(fx), fx)), back };
   sim.on('done', () => setTimeout(() => finishRace(sim), skipping ? 300 : 1400));
   document.body.classList.remove('menu');
   ui.replaceChildren(hud!.root); hud!.root.hidden = false;
@@ -198,7 +198,9 @@ function finishRace(sim: Sim) {
     ev = { notices: [], pbs: idx >= 0 ? personalBests(save.results.slice(0, idx), save.results[idx]) : [] };
   }
   ui.querySelector('.results')?.remove();
-  ui.appendChild(raceSheet(save, fx, entries, before, rankMap(), mode, ev, {
+  const n = seasonOf(fx), raced = save.results.find(r => r.season === n && r.id === fx.id && r.phase === fx.phase);
+  const after = ranksOf(standingsAt(save, n, fx, raced));
+  ui.appendChild(raceSheet(save, fx, entries, before, after, mode, ev, {
     next: watchNext,
     hub: () => { const back = session?.mode === 'replay' ? session.back : '#season'; exitRace(); location.hash = back; render(); },
   }));
