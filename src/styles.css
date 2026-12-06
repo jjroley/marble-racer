@@ -343,3 +343,13 @@ table.data { border-collapse: collapse; width: max-content; min-width: 100%; fon
 .alerts li.unread a { background: rgba(255, 210, 63, .08); box-shadow: inset 3px 0 0 var(--gold); }
 .alerts b { font-size: 15px; } .alerts span { font-size: 13px; color: var(--mute); }
 .alerts .k-pb small { color: #6be38a; }
+
+/* physics stars */
+.statlist { display: flex; flex-direction: column; }
+.st-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid var(--line); }
+.st-row:first-child { border-top: 0; }
+.st-l { display: flex; flex-direction: column; } .st-l b { font-size: 14px; } .st-l small { font-size: 11px; color: var(--mute); line-height: 1.3; }
+.stars { display: flex; }
+.stars button, .stars i { width: 30px; height: 40px; display: grid; place-items: center; font-size: 22px; font-style: normal; color: rgba(255, 255, 255, .2); padding: 0; }
+.stars .on { color: var(--gold); }
+.stars button:active { transform: scale(.9); }

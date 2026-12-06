@@ -1,6 +1,6 @@
 import type { RaceResult, SaveData, StandingRow } from '../core/save';
 import { FINAL_WINS_NEEDED, SCORING } from '../core/save';
-import { TRAITS, TRAIT_IDS } from '../core/types';
+import { NEUTRAL } from '../core/types';
 import { TRACKS, trackById } from '../game/tracks';
 import { ALL_IDS, nextFixture, nextRaceFor, progressLabel, seasonResults, standingsAt } from '../league/league';
 import { PLAYER_ID } from '../league/roster';
@@ -8,7 +8,7 @@ import { marbleOf } from '../league/runner';
 import { aggregate, form, headToHead, pct, raceRecords, standings, trackRecords, type Agg } from '../league/stats';
 import { esc } from './dom';
 import { NOTICE_LABEL } from '../league/records';
-import { dot, mlink, n1, ord, pips, placeChip, raceHref, sec, table, tabBar, toggle, type Col } from './parts';
+import { dot, mlink, n1, ord, pips, placeChip, raceHref, sec, starTotal, statStars, table, tabBar, toggle, type Col } from './parts';
 
 export interface UiState { scope: 'season' | 'all'; h2h: 'season' | 'all'; sort: Record<string, number | undefined> }
 export interface Ctx { save: SaveData; ui: UiState }
@@ -30,7 +30,7 @@ function seasonTable(save: SaveData, n: number) {
 // ---------- Season hub ----------
 export function hubPage({ save }: Ctx): string {
   const s = save.season, me = marbleOf(save, PLAYER_ID);
-  const meCard = (extra: string) => `<a class="card me-card" href="#marble-${PLAYER_ID}">${pv(PLAYER_ID, 64)}<div><p class="lbl">Your marble · ${TRAITS[save.player.trait].label}</p><h2 class="me-name">${esc(me.name)}</h2>${extra}</div><span class="chev">›</span></a>`;
+  const meCard = (extra: string) => `<a class="card me-card" href="#marble-${PLAYER_ID}">${pv(PLAYER_ID, 64)}<div><p class="lbl">Your marble · ${starTotal(save.player.stats)} stars</p><h2 class="me-name">${esc(me.name)}</h2>${extra}</div><span class="chev">›</span></a>`;
   if (!s) {
     return page('season', `<h1 class="num title">Marble<br>League</h1>
       ${card('', `<p class="intro">25 marbles. 3 tracks. Every marble meets every other marble once on each track, five at a time. That is 90 races a season, scored 5–3–1 for the top three.</p>
@@ -176,19 +176,6 @@ export function statsPage({ save, ui }: Ctx): string {
     ${rec('Most lead changes', rr.chaos, v => `${v} changes`)}
     ${rec('Comeback win', rr.comeback, v => `from ${ord(v + 1)} at halfway`)}</ul>`);
 
-  const byTrait = TRAIT_IDS.map(t => {
-    const ids = ALL_IDS.filter(id => (id === PLAYER_ID ? save.player.trait : marbleOf(save, id).trait) === t);
-    const as = ids.map(id => aggregate(R).get(id)).filter(Boolean) as Agg[];
-    const races = as.reduce((s, a) => s + a.races, 0);
-    return { t, n: ids.length, races, avg: races ? as.reduce((s, a) => s + a.placeSum, 0) / races : 0, win: races ? as.reduce((s, a) => s + a.w, 0) / races : 0 };
-  });
-  body += `<section class="card flush"><h3 class="pad">By trait</h3>${table(byTrait, [
-    { h: 'Trait', cell: r => TRAITS[r.t].label },
-    { h: 'Marbles', num: true, cell: r => String(r.n) },
-    { h: 'Races', num: true, cell: r => String(r.races) },
-    { h: 'Avg finish', num: true, cell: r => r.races ? r.avg.toFixed(2) : '–' },
-    { h: 'Win %', num: true, cell: r => r.races ? Math.round(r.win * 100) + '%' : '–' },
-  ])}</section>`;
   return page('stats', body);
 }
 
@@ -239,10 +226,13 @@ export function profilePage({ save, ui }: Ctx, id: string): string {
   const m = marbleOf(save, id), all = save.results, n = save.season?.n ?? 0;
   const mine = all.filter(r => r.entries.some(e => e.m === id));
   const a = aggregate(mine).get(id);
-  const tr = TRAITS[id === PLAYER_ID ? save.player.trait : m.trait];
   let body = `<section class="hero">${pv(id, 112)}<div><h1 class="num">${esc(m.name)}</h1><p class="nick">“${esc(m.nickname)}”</p>
-    <p class="sub"><span class="trait">${tr.label}</span> ${esc(tr.desc)}</p>${m.hometown ? `<p class="sub">From ${esc(m.hometown)}</p>` : ''}</div></section>
+    <p class="sub"><span class="trait">${starTotal(m.stats)} stars</span> physics rating</p>${m.hometown ? `<p class="sub">From ${esc(m.hometown)}</p>` : ''}</div></section>
     <p class="bio">${esc(m.bio)}</p>${id === PLAYER_ID ? '<a class="pill-btn wide" href="#garage">Customize your marble</a>' : ''}`;
+  body += `<section class="card"><h3>Physics</h3><p class="sub">Each star is a very small change. Tap to tune. Changes apply from the next race; past races keep the settings they ran with.</p>
+    ${statStars(m.stats, true, id)}
+    ${id !== PLAYER_ID && save.tuning[id] ? `<button type="button" class="link" data-act="reset-stats" data-id="${id}">Reset to ${esc(m.name)}’s defaults</button>` : ''}
+    ${id === PLAYER_ID && m.stats.join() !== NEUTRAL.join() ? `<button type="button" class="link" data-act="reset-stats" data-id="${id}">Reset to 3 stars each</button>` : ''}</section>`;
 
   if (save.season) {
     const st = standings(seasonResults(save, n, 'regular'), ALL_IDS), i = st.findIndex(r => r.id === id), r = st[i];

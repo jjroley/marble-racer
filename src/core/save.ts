@@ -1,11 +1,11 @@
-import type { Look, Pattern, TraitId } from './types';
-import { TRAIT_IDS } from './types';
+import type { Look, Pattern, StatLine, TraitId } from './types';
+import { cleanStats, STARS_FROM_TRAIT } from './types';
 import type { RaceEntry } from '../game/sim';
 import { DEFAULT_LOOK } from '../game/marbles';
 import type { Notice } from '../league/records';
 
 /** The player's customizable marble. */
-export interface PlayerMarble extends Look { trait: TraitId }
+export interface PlayerMarble extends Look { stats: StatLine }
 
 /** A race on the calendar. Marbles are listed in grid order. */
 export interface Fixture {
@@ -25,7 +25,8 @@ export interface RaceResult extends Fixture {
   at: number;
   entries: RaceEntry[];
   lc: number;          // lead changes
-  pt?: TraitId;        // player's trait at the time, for exact replays
+  ph?: Record<string, StatLine>; // every racer's stars at the time, for exact replays
+  pt?: TraitId;        // older races: the player's racing style at the time
 }
 
 export interface SeasonState {
@@ -58,6 +59,8 @@ export interface SaveData {
   archive: SeasonArchive[];
   notices: Notice[];
   noticeSeq: number;
+  /** Star stats the user has set for rival marbles (the player's own live on `player`). */
+  tuning: Record<string, StatLine>;
   settings: { view: 'chase' | 'top' };
 }
 
@@ -66,12 +69,13 @@ export const FINAL_WINS_NEEDED = 3;
 
 export const defaultSave = (): SaveData => ({
   v: 2,
-  player: { ...DEFAULT_LOOK, trait: 'balanced' },
+  player: { ...DEFAULT_LOOK, stats: [3, 3, 3, 3, 3, 3] },
   season: null,
   results: [],
   archive: [],
   notices: [],
   noticeSeq: 0,
+  tuning: {},
   settings: { view: 'chase' },
 });
 
@@ -98,7 +102,7 @@ async function idbSet(key: string, val: unknown): Promise<void> {
 const isHex = (s: unknown): s is string => typeof s === 'string' && /^#[0-9a-f]{6}$/i.test(s);
 const PATTERNS: Pattern[] = ['swirl', 'stripes', 'dots', 'glass'];
 
-function cleanPlayer(p: Partial<PlayerMarble> | undefined): PlayerMarble {
+function cleanPlayer(p: (Partial<PlayerMarble> & { trait?: TraitId }) | undefined): PlayerMarble {
   const d = defaultSave().player;
   p ??= {};
   return {
@@ -106,7 +110,8 @@ function cleanPlayer(p: Partial<PlayerMarble> | undefined): PlayerMarble {
     color: isHex(p.color) ? p.color : d.color,
     accent: isHex(p.accent) ? p.accent : d.accent,
     pattern: PATTERNS.includes(p.pattern as Pattern) ? p.pattern as Pattern : d.pattern,
-    trait: TRAIT_IDS.includes(p.trait as TraitId) ? p.trait as TraitId : 'balanced',
+    // older saves picked a racing style; start their stars from it
+    stats: p.stats ? cleanStats(p.stats) : [...(STARS_FROM_TRAIT[p.trait as TraitId] ?? d.stats)],
   };
 }
 
@@ -122,6 +127,7 @@ export function sanitize(raw: unknown): SaveData {
   if (Array.isArray(r.archive)) d.archive = r.archive.filter(x => x && typeof x.n === 'number' && typeof x.champion === 'string');
   if (Array.isArray(r.notices)) d.notices = r.notices.filter(x => x && typeof x.title === 'string').slice(-300);
   d.noticeSeq = typeof r.noticeSeq === 'number' ? r.noticeSeq : d.notices.length;
+  if (r.tuning && typeof r.tuning === 'object') for (const [k, v] of Object.entries(r.tuning)) d.tuning[k] = cleanStats(v);
   if (r.season && Array.isArray(r.season.fixtures) && typeof r.season.n === 'number') d.season = r.season;
   return d;
 }

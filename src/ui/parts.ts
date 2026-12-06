@@ -1,3 +1,4 @@
+import { STATS } from '../core/types';
 import type { SaveData } from '../core/save';
 import { PLAYER_ID } from '../league/roster';
 import { marbleOf } from '../league/runner';
@@ -48,3 +49,13 @@ export function tabBar(active: string) {
 /** Two-way toggle (e.g. This season / All time). */
 export const toggle = (name: string, opts: [string, string][], val: string) =>
   `<div class="seg tog" data-tog="${name}">${opts.map(([v, l]) => `<button type="button" data-v="${v}" aria-pressed="${v === val}">${l}</button>`).join('')}</div>`;
+
+/** Star ratings for the six physics stats. Editable versions carry data-stat for taps. */
+export function statStars(stats: number[], editable: boolean, owner = '') {
+  return `<div class="statlist"${owner ? ` data-owner="${owner}"` : ''}>${STATS.map((s, i) => `<div class="st-row">
+    <span class="st-l"><b>${s.label}</b><small>${s.desc}</small></span>
+    <span class="stars" role="${editable ? 'radiogroup' : 'img'}" aria-label="${s.label} ${stats[i]} of 5">${[1, 2, 3, 4, 5].map(k => editable
+      ? `<button type="button" data-stat="${i}" data-v="${k}" class="${k <= stats[i] ? 'on' : ''}" aria-label="${s.label} ${k} of 5" aria-pressed="${k === stats[i]}">★</button>`
+      : `<i class="${k <= stats[i] ? 'on' : ''}">★</i>`).join('')}</span></div>`).join('')}</div>`;
+}
+export const starTotal = (stats: number[]) => stats.reduce((a, b) => a + b, 0);

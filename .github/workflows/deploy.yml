@@ -26,6 +26,7 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run test:tracks -- 2
+      - run: npm run test:determinism
       - run: npm run build
         env:
           VITE_BASE: /${{ github.event.repository.name }}/

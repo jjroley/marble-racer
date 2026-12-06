@@ -4,6 +4,7 @@ import type { RaceEntry } from '../game/sim';
 import { TRACKS } from '../game/tracks';
 import { makeRng, newSeed, shuffle } from '../core/rng';
 import { PLAYER_ID, ROSTER } from './roster';
+import { statsOf } from './runner';
 import { standings } from './stats';
 import { detectRecords, personalBests, type Notice } from './records';
 
@@ -24,16 +25,32 @@ export function affineRound(ids: string[]): string[][][] {
   return days;
 }
 
+/**
+ * A season is 18 matchdays of 5 races. The groups of five come from the affine plane, so across the
+ * 6 matchdays of a round every pair of marbles meets exactly once. Each matchday is held on one track,
+ * and each group's three meetings (one per round) land on three different tracks, so every pair meets
+ * once on each track. Tracks rotate from matchday to matchday instead of a whole round on one track.
+ */
 export function newSeason(save: SaveData): SeasonState {
   const n = (save.archive.at(-1)?.n ?? save.season?.n ?? 0) + 1;
   const rng = makeRng(newSeed());
   const trackOrder = shuffle(TRACKS.map(t => t.id), rng);
+  const classes = affineRound(shuffle(ALL_IDS, rng)); // 6 parallel classes x 5 groups
   const fixtures: Fixture[] = [];
+  let lastTrack = '';
   for (let r = 0; r < ROUNDS; r++) {
-    const days = shuffle(affineRound(shuffle(ALL_IDS, rng)), rng);
-    days.forEach((races, d) => shuffle(races, rng).forEach((marbles, k) => {
-      fixtures.push({ id: fixtures.length + 1, phase: 'regular', round: r + 1, day: d + 1, slot: k + 1, track: trackOrder[r], seed: Math.floor(rng() * 2 ** 32), marbles: shuffle(marbles, rng) });
-    }));
+    // class c races on track (c + r) mod 3 this round; order the days so the track changes every day
+    const byTrack = [0, 1, 2].map(t => shuffle(classes.map((_, c) => c).filter(c => (c + r) % 3 === t), rng));
+    let tOrder = shuffle([0, 1, 2], rng);
+    if (trackOrder[tOrder[0]] === lastTrack) tOrder = [tOrder[1], tOrder[0], tOrder[2]];
+    const days = [0, 1].flatMap(k => tOrder.map(t => byTrack[t][k]));
+    days.forEach((c, d) => {
+      const track = trackOrder[(c + r) % 3];
+      lastTrack = track;
+      shuffle(classes[c], rng).forEach((group, k) => {
+        fixtures.push({ id: fixtures.length + 1, phase: 'regular', round: r + 1, day: d + 1, slot: k + 1, track, seed: Math.floor(rng() * 2 ** 32), marbles: shuffle(group, rng) });
+      });
+    });
   }
   return { n, phase: 'regular', trackOrder, fixtures, next: 0, finalists: [], finalFixtures: [], finalWins: {}, champion: null };
 }
@@ -56,7 +73,7 @@ export interface ApplyOutcome { finalsStarted?: boolean; champion?: string; noti
 
 export function applyResult(save: SaveData, fx: Fixture, entries: RaceEntry[], lc: number): ApplyOutcome {
   const s = save.season!;
-  const res = { ...fx, season: s.n, at: Date.now(), entries, lc, pt: fx.marbles.includes(PLAYER_ID) ? save.player.trait : undefined };
+  const res = { ...fx, season: s.n, at: Date.now(), entries, lc, ph: Object.fromEntries(fx.marbles.map(id => [id, statsOf(save, id)])) };
   const notices = detectRecords(save, save.results, res).map(n => ({ ...n, id: ++save.noticeSeq, read: false }));
   const pbs = personalBests(save.results, res);
   save.notices.push(...notices);

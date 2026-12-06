@@ -2,7 +2,7 @@ import RAPIER from '@dimforge/rapier3d-deterministic-compat';
 import { Euler, Matrix4, Quaternion, Vector3 } from 'three';
 import { TrackPath, UP, frameOf, rightOf } from './path';
 import type { TrackSpec } from './tracks';
-import { TRAITS, type Marble } from '../core/types';
+import type { Look, Phys } from '../core/types';
 import { makeRng, shuffle, type Rng } from '../core/rng';
 
 export const R = 0.3;   // marble radius
@@ -11,9 +11,11 @@ export const WT = 0.16; // wall thickness
 export const WH = 0.75; // wall height
 export const DT = 1 / 120;
 const GRAVITY = 32, MAXV = 21, MAX_UP = 3.5, BOOST = 34, BUMP_KICK = 3.2;
+export const MAX_RACE_SECONDS = 240;
 const GATE_S = 1.7;
 
-export interface RacerDef extends Marble { isPlayer: boolean }
+/** Everything a marble needs to race: identity, look and exact physics. */
+export interface RacerDef extends Look { id: string; nickname: string; isPlayer: boolean; phys: Phys }
 export interface Racer extends RacerDef {
   i: number; body: RAPIER.RigidBody;
   idx: number; s: number; fin: boolean; place: number; time: number; still: number;
@@ -234,10 +236,13 @@ export class Sim {
     defs.forEach((d, i) => {
       const p = this.track.point(0.9 + this.rng() * 0.2, lanes[i], R + 0.02);
       const q = new Quaternion().setFromEuler(new Euler(this.rng() * 6, this.rng() * 6, this.rng() * 6));
+      const ph = d.phys;
       const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(p.x, p.y, p.z).setRotation(q)
-        .setCcdEnabled(true).setLinearDamping(0.02).setAngularDamping(0.02));
-      const tr = TRAITS[d.trait] ?? TRAITS.balanced;
-      const col = this.world.createCollider(RAPIER.ColliderDesc.ball(R).setDensity(tr.density).setFriction(tr.friction).setRestitution(tr.restitution), body);
+        .setCcdEnabled(true).setLinearDamping(ph.linDamp).setAngularDamping(ph.angDamp));
+      const desc = RAPIER.ColliderDesc.ball(R).setFriction(ph.friction).setRestitution(ph.restitution);
+      if ('density' in ph) desc.setDensity(ph.density);
+      else desc.setMassProperties(ph.mass, { x: 0, y: 0, z: 0 }, { x: ph.inertia, y: ph.inertia, z: ph.inertia }, { x: 0, y: 0, z: 0, w: 1 });
+      const col = this.world.createCollider(desc, body);
       const r: Racer = { ...d, i, body, idx: 2, s: 0.9, fin: false, place: 0, time: 0, still: 0, leadTime: 0, midRank: 0, topSpeed: 0 };
       this.racers.push(r); this.racerByCollider.set(col.handle, r);
     });
@@ -252,6 +257,8 @@ export class Sim {
 
   /** Advance by real time; physics always moves in fixed 1/120 s steps. */
   update(frameDt: number) {
+    // Nothing moves until Start: a race must play out the same no matter how long you wait.
+    if (this.state === 'ready') { this.acc = 0; return; }
     this.acc += Math.min(frameDt, 0.1);
     let n = 0;
     while (this.acc >= DT && n < 12) { this.step(); this.acc -= DT; n++; }
@@ -260,6 +267,7 @@ export class Sim {
 
   /** Run instantly (used by tests and future replays). */
   fastForward(seconds: number) {
+    if (this.state === 'ready') return;
     for (let t = 0; t < seconds && this.state !== 'done'; t += DT) this.step();
   }
 
@@ -288,6 +296,7 @@ export class Sim {
     if (racing) this.raceT += DT;
     for (const r of this.racers) this.racerStep(r, racing);
     this.ranking = [...this.order, ...this.racers.filter(r => !r.fin).sort((a, b) => b.s - a.s)];
+    if (racing && this.raceT > MAX_RACE_SECONDS) { this.forceFinish(); return; }
     if (racing && !this.order.length) {
       const lead = this.ranking[0];
       lead.leadTime += DT;

@@ -15,10 +15,9 @@ import { alertsPage, hubPage, historyPage, profilePage, racePage, standingsPage,
 import { $, html } from './ui/dom';
 import { ord, setUnread } from './ui/parts';
 import { loadSave, writeSave, requestPersistence, sanitize, type Fixture, type RaceResult, type SaveData } from './core/save';
-import type { TraitId } from './core/types';
 import { applyResult, newSeason, nextFixture, ranksOf, standingsAt, type ApplyOutcome } from './league/league';
 import { personalBests } from './league/records';
-import { makeSim, marbleOf, simulate, MAX_RACE_SECONDS } from './league/runner';
+import { makeSim, marbleOf, simulate } from './league/runner';
 
 const ui = $('#ui'), canvas = $<HTMLCanvasElement>('#c');
 let save: SaveData;
@@ -90,6 +89,13 @@ ui.addEventListener('click', async e => {
   if (th) { const id = th.closest<HTMLElement>('table')!.dataset.id!, c = +th.dataset.col!; uiState.sort[id] = uiState.sort[id] === c ? undefined : c; render(); return; }
   const tog = t.closest<HTMLElement>('[data-tog] button');
   if (tog) { const k = tog.parentElement!.dataset.tog as 'scope' | 'h2h'; uiState[k] = tog.dataset.v as 'season' | 'all'; render(); return; }
+  const star = t.closest<HTMLElement>('.statlist[data-owner] [data-stat]');
+  if (star) {
+    const id = star.closest<HTMLElement>('.statlist')!.dataset.owner!, i = +star.dataset.stat!, v = +star.dataset.v!;
+    const cur = [...marbleOf(save, id).stats]; cur[i] = v;
+    if (id === 'you') save.player.stats = cur; else save.tuning[id] = cur;
+    persist(); render(); return;
+  }
   const b = t.closest<HTMLElement>('[data-act]');
   if (!b || b.tagName === 'INPUT') return;
   switch (b.dataset.act) {
@@ -98,6 +104,7 @@ ui.addEventListener('click', async e => {
     case 'sim': await simMany(+b.dataset.n!); break;
     case 'replay': replay(+b.dataset.s!, +b.dataset.id!); break;
     case 'backup': backup(); break;
+    case 'reset-stats': { const id = b.dataset.id!; if (id === 'you') save.player.stats = [3, 3, 3, 3, 3, 3]; else delete save.tuning[id]; persist(); render(); break; }
     case 'install': if (installPrompt) { await installPrompt.prompt(); installPrompt = null; render(); } break;
   }
 });
@@ -153,12 +160,12 @@ function watchNext() {
 
 function replay(season: number, id: number) {
   const r = save.results.find(x => x.season === season && x.id === id);
-  if (r) startRace(r, 'replay', r.pt);
+  if (r) startRace(r, 'replay', r);
 }
 
-function startRace(fx: Fixture, mode: 'live' | 'replay', playerTrait?: TraitId) {
+function startRace(fx: Fixture, mode: 'live' | 'replay', past?: RaceResult) {
   const old = session?.sim;
-  const sim = makeSim(save, fx, playerTrait);
+  const sim = makeSim(save, fx, past);
   if (!view) {
     view = new View(canvas, sim);
     hud = new Hud(view);
@@ -244,7 +251,7 @@ async function simMany(n: number) {
 function frame(t: number) {
   const dt = Math.min(0.05, (t - last) / 1000); last = t;
   const sim = session!.sim;
-  if (!skipping) { sim.update(dt); if (sim.raceT > MAX_RACE_SECONDS) sim.forceFinish(); }
+  if (!skipping) sim.update(dt);
   view!.render(dt); hud!.update(dt);
   raf = requestAnimationFrame(frame);
 }

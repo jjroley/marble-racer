@@ -1,5 +1,5 @@
-import type { Pattern, TraitId } from '../core/types';
-import { PATTERNS, TRAITS, TRAIT_IDS } from '../core/types';
+import type { Pattern } from '../core/types';
+import { PATTERNS } from '../core/types';
 import type { Fixture, PlayerMarble, SaveData } from '../core/save';
 import { FINAL_WINS_NEEDED, SCORING } from '../core/save';
 import type { RaceEntry } from '../game/sim';
@@ -9,7 +9,7 @@ import { PLAYER_ID } from '../league/roster';
 import { marbleOf } from '../league/runner';
 import { NOTICE_LABEL, type Notice } from '../league/records';
 import { $, esc, html } from './dom';
-import { dot, ord, pips, sec } from './parts';
+import { dot, ord, pips, sec, statStars } from './parts';
 
 // ---------- Garage ----------
 export function garageScreen(look: PlayerMarble, seasonActive: boolean, h: { save(l: PlayerMarble): void; back(): void }) {
@@ -22,8 +22,8 @@ export function garageScreen(look: PlayerMarble, seasonActive: boolean, h: { sav
     <div class="field"><span>Colour</span><div class="swatches">${sw(COLORS, 'color')}</div></div>
     <div class="field"><span>Accent</span><div class="swatches">${sw(ACCENTS, 'accent')}</div></div>
     <div class="field"><span>Pattern</span><div class="seg">${PATTERNS.map(p => `<button type="button" data-p="${p.id}">${p.label}</button>`).join('')}</div></div>
-    <div class="field"><span>Racing style</span><div class="traits">${TRAIT_IDS.map(t => `<button type="button" data-t="${t}"><b>${TRAITS[t].label}</b><small>${TRAITS[t].desc}</small></button>`).join('')}</div>
-      ${seasonActive ? '<small class="note">Changing style mid-season affects your remaining races. Past results stay as they were.</small>' : ''}</div>
+    <div class="field"><span>Physics</span><div class="g-stats"></div>
+      <small class="note">Each star is a very small change to how your marble moves.${seasonActive ? ' Changes apply from your next race; past results keep the settings they ran with.' : ''}</small></div>
     <button type="button" class="cta save">Save marble</button>
   </div>`);
   const input = $<HTMLInputElement>('input', el);
@@ -32,13 +32,13 @@ export function garageScreen(look: PlayerMarble, seasonActive: boolean, h: { sav
     $('.pv', el).replaceChildren(marblePreview(draft, 160));
     el.querySelectorAll<HTMLButtonElement>('.sw').forEach(b => b.setAttribute('aria-pressed', String(draft[b.dataset.k as 'color' | 'accent'] === b.dataset.v)));
     el.querySelectorAll<HTMLButtonElement>('[data-p]').forEach(b => b.setAttribute('aria-pressed', String(draft.pattern === b.dataset.p)));
-    el.querySelectorAll<HTMLButtonElement>('[data-t]').forEach(b => b.setAttribute('aria-pressed', String(draft.trait === b.dataset.t)));
+    $('.g-stats', el).innerHTML = statStars(draft.stats, true);
   };
   el.addEventListener('click', e => {
     const b = (e.target as HTMLElement).closest('button'); if (!b) return;
     if (b.classList.contains('sw')) draft[b.dataset.k as 'color' | 'accent'] = b.dataset.v!;
     else if (b.dataset.p) draft.pattern = b.dataset.p as Pattern;
-    else if (b.dataset.t) draft.trait = b.dataset.t as TraitId;
+    else if (b.dataset.stat) { draft.stats = [...draft.stats]; draft.stats[+b.dataset.stat] = +b.dataset.v!; }
     else return;
     refresh();
   });
