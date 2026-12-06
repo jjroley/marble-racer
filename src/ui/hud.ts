@@ -12,6 +12,8 @@ export class Hud {
   onMenu = () => {};
   onSkip = () => {};
   onViewChange = (_v: CamView) => {};
+  /** Season standing and track times for a marble, shown while its camera is open. */
+  cardFor: (id: string) => { season: string; track: string } | null = () => null;
 
   constructor(private view: View) {
     this.root = html(`<div class="race-ui" hidden>
@@ -26,6 +28,7 @@ export class Hud {
       </div>
       <div class="toast" role="status"><i></i><span></span></div>
       <div class="mid"><button type="button" class="go">Start race</button><div class="count num" hidden></div></div>
+      <section class="mcard" hidden aria-live="polite"><div class="mc-head"><i></i><b></b><small></small></div><p class="mc-season"></p><p class="mc-track"></p></section>
       <nav class="cams" aria-label="Follow"></nav>
     </div>`);
     $('.menu-btn', this.root).addEventListener('click', () => this.onMenu());
@@ -51,7 +54,16 @@ export class Hud {
   follow(t: 'leader' | number) {
     this.view.target = t;
     this.root.querySelectorAll<HTMLButtonElement>('.cams button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.cam === String(t))));
+    const card = $('.mcard', this.root), r = typeof t === 'number' ? this.sim?.racers[t] : null, info = r ? this.cardFor(r.id) : null;
+    card.hidden = !r || !info;
+    if (!r || !info) return;
+    $('.mc-head i', card).style.setProperty('--c', r.color);
+    $('.mc-head b', card).textContent = r.name;
+    $('.mc-head small', card).textContent = r.nickname ? `“${r.nickname}”` : '';
+    $('.mc-season', card).textContent = info.season;
+    $('.mc-track', card).textContent = info.track;
   }
+
 
   bind(sim: Sim, info: string) {
     this.sim = sim;
@@ -69,6 +81,7 @@ export class Hud {
       count.style.animation = 'none'; void count.offsetWidth; count.style.animation = '';
       if (label === 'GO') setTimeout(() => { count.hidden = true; }, 700);
     });
+    sim.on('done', () => { $('.mcard', this.root).hidden = true; });
     sim.on('finish', r => this.toast(r.color, r.place === 1 ? `${r.name} wins!` : `${r.name} finishes ${ordinal(r.place)}`));
     this.follow('leader');
     this.uiT = 0;

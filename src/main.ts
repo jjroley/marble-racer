@@ -119,6 +119,27 @@ function fxInfo(fx: Fixture, mode: 'live' | 'replay') {
   return `${mode === 'replay' ? 'Replay · ' : ''}${where} · ${trackById(fx.track).name}`;
 }
 
+/** Standing plus best/average time on this race's track, computed once per race. */
+function cardInfo(fx: Fixture) {
+  const s = save.season, track = trackById(fx.track);
+  const table = s ? standings(seasonResults(save, s.n, 'regular'), ALL_IDS) : [];
+  const fmt = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`;
+  const cache = new Map<string, { season: string; track: string }>();
+  return (id: string) => {
+    if (cache.has(id)) return cache.get(id)!;
+    const i = table.findIndex(r => r.id === id), r = table[i];
+    let season = s && r ? `${ord(i + 1)} in Season ${s.n} · ${r.pts} pts · ${r.w}-${r.p2}-${r.p3} (1st-2nd-3rd)` : 'No season in progress';
+    if (s && s.phase !== 'regular' && s.finalists.includes(id)) season += ` · ${s.finalWins[id] ?? 0}/3 title wins`;
+    const times = save.results.filter(x => x.track === fx.track).flatMap(x => x.entries.filter(e => e.m === id).map(e => e.t));
+    const trackLine = times.length
+      ? `${track.name}: best ${fmt(Math.min(...times))} · avg ${fmt(times.reduce((a, b) => a + b, 0) / times.length)} · ${times.length} race${times.length === 1 ? '' : 's'}`
+      : `First race on ${track.name}`;
+    const out = { season, track: trackLine };
+    cache.set(id, out);
+    return out;
+  };
+}
+
 function watchNext() {
   const fx = nextFixture(save);
   if (!fx) { exitRace(); return; }
@@ -142,6 +163,7 @@ function startRace(fx: Fixture, mode: 'live' | 'replay', playerTrait?: TraitId) 
     hud.onViewChange = v => { save.settings.view = v; persist(); };
   } else view.bind(sim);
   old?.free();
+  hud!.cardFor = cardInfo(fx);
   hud!.bind(sim, fxInfo(fx, mode));
   hud!.setView(save.settings.view);
   const back = location.hash || '#season';

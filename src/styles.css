@@ -306,3 +306,13 @@ table.data { border-collapse: collapse; width: max-content; min-width: 100%; fon
 .ov-card .pill-btn { width: 100%; margin-top: 12px; }
 .ov-last { min-height: 18px; }
 .screen > * { flex-shrink: 0; }
+
+/* followed-marble card */
+.mcard { position: fixed; left: calc(var(--safe-l) + 10px); bottom: calc(var(--safe-b) + 72px); width: min(360px, calc(100vw - 20px)); background: var(--glass); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border-radius: 14px; padding: 9px 12px; box-shadow: 0 6px 24px rgba(0, 0, 0, .2); pointer-events: none; }
+.mcard[hidden] { display: none; }
+.mc-head { display: flex; align-items: center; gap: 8px; }
+.mc-head i { width: 16px; height: 16px; border-radius: 50%; background: var(--c); box-shadow: inset -2px -3px 4px rgba(0, 0, 0, .35), inset 2px 2px 3px rgba(255, 255, 255, .5); }
+.mc-head b { font-size: 15px; }
+.mc-head small { color: var(--mute); font-style: italic; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mcard p { margin: 3px 0 0; font-size: 13px; font-variant-numeric: tabular-nums; }
+.mc-track { color: var(--gold); }
