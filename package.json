@@ -8,8 +8,10 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host",
     "typecheck": "tsc --noEmit",
-    "sim": "tsx scripts/simtest.ts",
-    "sim:determinism": "tsx scripts/determinism.ts"
+    "sim:determinism": "tsx scripts/determinism.ts",
+    "test:tracks": "tsx scripts/tracktest.ts",
+    "test:season": "tsx scripts/seasontest.ts",
+    "test:traits": "tsx scripts/traitbalance.ts"
   },
   "dependencies": {
     "@dimforge/rapier3d-deterministic-compat": "^0.21.0",

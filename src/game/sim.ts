@@ -2,7 +2,7 @@ import RAPIER from '@dimforge/rapier3d-deterministic-compat';
 import { Euler, Matrix4, Quaternion, Vector3 } from 'three';
 import { TrackPath, UP, frameOf, rightOf } from './path';
 import type { TrackSpec } from './tracks';
-import type { Look } from '../core/types';
+import { TRAITS, type Marble } from '../core/types';
 import { makeRng, shuffle, type Rng } from '../core/rng';
 
 export const R = 0.3;   // marble radius
@@ -13,11 +13,14 @@ export const DT = 1 / 120;
 const GRAVITY = 32, MAXV = 21, MAX_UP = 3.5, BOOST = 34, BUMP_KICK = 3.2;
 const GATE_S = 1.7;
 
-export interface RacerDef extends Look { isPlayer: boolean }
+export interface RacerDef extends Marble { isPlayer: boolean }
 export interface Racer extends RacerDef {
   i: number; body: RAPIER.RigidBody;
   idx: number; s: number; fin: boolean; place: number; time: number; still: number;
+  leadTime: number; midRank: number; topSpeed: number;
 }
+/** What a finished race reports, one entry per marble in finishing order. */
+export interface RaceEntry { m: string; p: number; t: number; lead: number; mid: number; top: number }
 type Frame = ReturnType<typeof frameOf>;
 
 /** Things the renderer needs to draw. Moving ones carry their physics body. */
@@ -50,6 +53,9 @@ export class Sim {
   order: Racer[] = [];
   ranking: Racer[] = [];
   readonly stats = { respawns: 0, unjams: 0 };
+  leadChanges = 0;
+  private lastLeader: Racer | null = null;
+  private midTaken = false;
 
   private cd = 0;
   private acc = 0;
@@ -230,8 +236,9 @@ export class Sim {
       const q = new Quaternion().setFromEuler(new Euler(this.rng() * 6, this.rng() * 6, this.rng() * 6));
       const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(p.x, p.y, p.z).setRotation(q)
         .setCcdEnabled(true).setLinearDamping(0.02).setAngularDamping(0.02));
-      const col = this.world.createCollider(RAPIER.ColliderDesc.ball(R).setDensity(1).setFriction(0.5).setRestitution(0.6), body);
-      const r: Racer = { ...d, i, body, idx: 2, s: 0.9, fin: false, place: 0, time: 0, still: 0 };
+      const tr = TRAITS[d.trait] ?? TRAITS.balanced;
+      const col = this.world.createCollider(RAPIER.ColliderDesc.ball(R).setDensity(tr.density).setFriction(tr.friction).setRestitution(tr.restitution), body);
+      const r: Racer = { ...d, i, body, idx: 2, s: 0.9, fin: false, place: 0, time: 0, still: 0, leadTime: 0, midRank: 0, topSpeed: 0 };
       this.racers.push(r); this.racerByCollider.set(col.handle, r);
     });
     this.ranking = [...this.racers];
@@ -281,6 +288,19 @@ export class Sim {
     if (racing) this.raceT += DT;
     for (const r of this.racers) this.racerStep(r, racing);
     this.ranking = [...this.order, ...this.racers.filter(r => !r.fin).sort((a, b) => b.s - a.s)];
+    if (racing && !this.order.length) {
+      const lead = this.ranking[0];
+      lead.leadTime += DT;
+      if (this.lastLeader && lead !== this.lastLeader && this.raceT > 1) this.leadChanges++;
+      this.lastLeader = lead;
+      if (!this.midTaken && lead.s > this.end / 2) { this.midTaken = true; this.ranking.forEach((r, k) => { r.midRank = k + 1; }); }
+    }
+  }
+
+  /** Finishing order with per-marble race stats. */
+  results(): RaceEntry[] {
+    const f = (x: number, d = 2) => +x.toFixed(d);
+    return this.order.map(r => ({ m: r.id, p: r.place, t: f(r.time, 3), lead: f(r.leadTime), mid: r.midRank || r.place, top: f(r.topSpeed, 1) }));
   }
 
   private racerStep(r: Racer, racing: boolean) {
@@ -296,6 +316,7 @@ export class Sim {
     }
     if (p.y < this.track.samples[r.idx].p.y - 2.5) { this.respawn(r, Math.max(0.9, r.s - 1.5)); this.stats.respawns++; return; }
     if (racing && !r.fin) {
+      if (sp > r.topSpeed) r.topSpeed = Math.min(sp, MAXV);
       if (sp < 0.3) {
         r.still += DT;
         if (r.still > 2.4) {
@@ -330,6 +351,15 @@ export class Sim {
     const P0 = this.track.at(s), p = P0.p.clone().addScaledVector(UP, R + 0.08);
     r.body.setTranslation(p, true); r.body.setLinvel({ x: P0.fwd.x * 1.5, y: 0, z: P0.fwd.z * 1.5 }, true); r.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
     r.idx = P0.i; r.s = s;
+  }
+
+  /** Safety net: if a race somehow cannot finish, rank the stragglers by distance covered. */
+  forceFinish() {
+    if (this.state === 'done') return;
+    for (const r of this.racers.filter(x => !x.fin).sort((a, b) => b.s - a.s)) {
+      r.fin = true; r.time = this.raceT + (this.end - r.s) / 4; this.order.push(r); r.place = this.order.length; this.emit('finish', r);
+    }
+    this.state = 'done'; this.emit('done');
   }
 
   free() { this.eq.free(); this.world.free(); }

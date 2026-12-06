@@ -5,105 +5,210 @@ import '@fontsource/rubik/800.css';
 import './styles.css';
 import RAPIER from '@dimforge/rapier3d-deterministic-compat';
 import { registerSW } from 'virtual:pwa-register';
-import { Sim, type RacerDef } from './game/sim';
+import type { Sim } from './game/sim';
 import { View } from './game/view';
-import { SUNSET_SPEEDWAY } from './game/tracks';
-import { RIVALS } from './game/marbles';
+import { trackById } from './game/tracks';
+import { marblePreview } from './game/marbles';
 import { Hud } from './ui/hud';
-import { garageScreen, homeScreen, resultsSheet } from './ui/screens';
+import { garageScreen, raceSheet, simOverlay } from './ui/screens';
+import { hubPage, historyPage, profilePage, racePage, standingsPage, statsPage, type UiState } from './ui/pages';
 import { $, html } from './ui/dom';
-import { loadSave, writeSave, recordRace, requestPersistence, sanitize, POINTS, type SaveData } from './core/save';
-import { makeRng, newSeed, shuffle } from './core/rng';
+import { ord } from './ui/parts';
+import { loadSave, writeSave, requestPersistence, sanitize, type Fixture, type SaveData } from './core/save';
+import type { TraitId } from './core/types';
+import { ALL_IDS, applyResult, newSeason, nextFixture, seasonResults } from './league/league';
+import { makeSim, marbleOf, simulate, MAX_RACE_SECONDS } from './league/runner';
+import { standings } from './league/stats';
 
-const TRACK = SUNSET_SPEEDWAY;
 const ui = $('#ui'), canvas = $<HTMLCanvasElement>('#c');
 let save: SaveData;
-let sim: Sim | null = null, view: View | null = null, hud: Hud | null = null;
-let raf = 0, last = 0;
+const uiState: UiState = { scope: 'season', h2h: 'season', sort: {} };
+let view: View | null = null, hud: Hud | null = null;
+let raf = 0, last = 0, skipping = false, lastRoute = '';
+let session: { fx: Fixture; mode: 'live' | 'replay'; sim: Sim; before: Map<string, number>; back: string } | null = null;
 let installPrompt: (Event & { prompt(): Promise<void> }) | null = null;
 
 registerSW({ immediate: true });
-addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e as typeof installPrompt; if (document.body.classList.contains('menu')) showHome(); });
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e as typeof installPrompt; });
 
+const persist = () => void writeSave(save);
 function notice(msg: string) {
   const n = html(`<div class="notice" role="status"></div>`); n.textContent = msg;
   document.body.appendChild(n); setTimeout(() => n.remove(), 3200);
 }
+const rankMap = () => save.season ? new Map(standings(seasonResults(save, save.season.n, 'regular'), ALL_IDS).map((r, i) => [r.id, i + 1])) : new Map<string, number>();
 
-// ---------- screens ----------
-function showHome() {
+// ---------- routing ----------
+function render() {
+  if (session) return;
   stopLoop();
   document.body.classList.add('menu');
-  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) && !matchMedia('(display-mode: standalone)').matches && !(navigator as { standalone?: boolean }).standalone;
-  const trackLen = Math.round(sim?.end ?? 356);
-  ui.replaceChildren(homeScreen(save, `${TRACK.name} · ${trackLen} m · 5 marbles`, {
-    race: startRace,
-    garage: showGarage,
-    backup,
-    restore,
-    install: installPrompt ? async () => { await installPrompt!.prompt(); installPrompt = null; showHome(); } : undefined,
-    iosHint: ios,
-  }));
+  const route = location.hash.slice(1) || 'season';
+  const ctx = { save, ui: uiState };
+  const [name, ...rest] = route.split('-');
+  if (name === 'garage') {
+    ui.replaceChildren(garageScreen(save.player, !!save.season && save.season.phase !== 'done', {
+      save: p => { save.player = p; persist(); notice('Marble saved'); goBack(); },
+      back: goBack,
+    }));
+    return;
+  }
+  let markup: string;
+  switch (name) {
+    case 'standings': markup = standingsPage(ctx, rest[0] ? +rest[0] : undefined); break;
+    case 'stats': markup = statsPage(ctx); break;
+    case 'history': markup = historyPage(ctx, rest[0] ? +rest[0] : undefined) + dataCard(); break;
+    case 'marble': markup = profilePage(ctx, rest.join('-')); break;
+    case 'race': markup = racePage(ctx, +rest[0], +rest[1]); break;
+    default: markup = hubPage(ctx);
+  }
+  const scroll = route === lastRoute ? ui.querySelector('.page')?.scrollTop ?? 0 : 0;
+  ui.innerHTML = markup;
+  if (name === 'history') ui.querySelector('.page')!.append(...[...ui.querySelectorAll('.data-card')]);
+  ui.querySelectorAll<HTMLElement>('[data-pv]').forEach(el => el.replaceChildren(marblePreview(marbleOf(save, el.dataset.pv!), +el.dataset.size!, 1)));
+  const pg = ui.querySelector('.page'); if (pg) pg.scrollTop = scroll;
+  lastRoute = route;
+}
+function goBack() { if (history.length > 1) history.back(); else location.hash = '#season'; }
+addEventListener('hashchange', render);
+
+function dataCard() {
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) && !matchMedia('(display-mode: standalone)').matches;
+  return `<section class="card data-card"><h3>Your data</h3>
+    <p class="sub">Everything is saved on this device. Back it up to a file to move it or keep it safe.</p>
+    ${installPrompt ? '<button type="button" class="pill-btn wide" data-act="install">Install app</button>' : ''}
+    ${ios ? '<p class="sub">To install: tap Share, then <b>Add to Home Screen</b>.</p>' : ''}
+    <div class="row"><button type="button" class="pill-btn" data-act="backup">Back up progress</button><label class="pill-btn">Restore<input type="file" accept="application/json,.json" data-act="restore" hidden></label></div></section>`;
 }
 
-function showGarage() {
-  ui.replaceChildren(garageScreen(save.player, {
-    back: showHome,
-    save: look => { save.player = look; void writeSave(save); notice('Marble saved'); showHome(); },
-  }));
+// ---------- actions ----------
+ui.addEventListener('click', async e => {
+  const t = e.target as HTMLElement;
+  const th = t.closest<HTMLElement>('th[data-col]');
+  if (th) { const id = th.closest<HTMLElement>('table')!.dataset.id!, c = +th.dataset.col!; uiState.sort[id] = uiState.sort[id] === c ? undefined : c; render(); return; }
+  const tog = t.closest<HTMLElement>('[data-tog] button');
+  if (tog) { const k = tog.parentElement!.dataset.tog as 'scope' | 'h2h'; uiState[k] = tog.dataset.v as 'season' | 'all'; render(); return; }
+  const b = t.closest<HTMLElement>('[data-act]');
+  if (!b || b.tagName === 'INPUT') return;
+  switch (b.dataset.act) {
+    case 'new-season': save.season = newSeason(save); persist(); location.hash = '#season'; render(); break;
+    case 'watch': watchNext(); break;
+    case 'sim': await simMany(+b.dataset.n!); break;
+    case 'replay': replay(+b.dataset.s!, +b.dataset.id!); break;
+    case 'backup': backup(); break;
+    case 'install': if (installPrompt) { await installPrompt.prompt(); installPrompt = null; render(); } break;
+  }
+});
+ui.addEventListener('change', async e => {
+  const inp = e.target as HTMLInputElement;
+  if (inp.dataset.act !== 'restore' || !inp.files?.[0]) return;
+  try { save = sanitize(JSON.parse(await inp.files[0].text())); persist(); notice('Progress restored'); render(); }
+  catch { notice('That file is not a Marble Racer backup'); }
+});
+
+function backup() {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(save)], { type: 'application/json' }));
+  a.download = `marble-racer-save-${new Date().toLocaleDateString('sv')}.json`;
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-function startRace() {
-  const seed = newSeed(), rng = makeRng(seed), me = save.player;
-  const rivals = shuffle(RIVALS.filter(r => r.name.toLowerCase() !== me.name.toLowerCase() && r.color !== me.color), rng).slice(0, 4);
-  const defs: RacerDef[] = [{ ...me, isPlayer: true }, ...rivals.map(r => ({ ...r, isPlayer: false }))];
-  const old = sim;
-  const current = sim = new Sim(TRACK, defs, seed);
+// ---------- racing ----------
+function fxInfo(fx: Fixture, mode: 'live' | 'replay') {
+  const where = fx.phase === 'final' ? `Championship race ${fx.round}` : `R${fx.round} · MD${fx.day} · Race ${fx.slot}/5`;
+  return `${mode === 'replay' ? 'Replay · ' : ''}${where} · ${trackById(fx.track).name}`;
+}
+
+function watchNext() {
+  const fx = nextFixture(save);
+  if (!fx) { exitRace(); return; }
+  persist();
+  startRace(fx, 'live');
+}
+
+function replay(season: number, id: number) {
+  const r = save.results.find(x => x.season === season && x.id === id);
+  if (r) startRace(r, 'replay', r.pt);
+}
+
+function startRace(fx: Fixture, mode: 'live' | 'replay', playerTrait?: TraitId) {
+  const old = session?.sim;
+  const sim = makeSim(save, fx, playerTrait);
   if (!view) {
-    view = new View(canvas, current);
+    view = new View(canvas, sim);
     hud = new Hud(view);
-    hud.onMenu = showHome;
-    hud.onViewChange = v => { save.settings.view = v; void writeSave(save); };
-  } else view.bind(current);
+    hud.onMenu = exitRace;
+    hud.onSkip = skip;
+    hud.onViewChange = v => { save.settings.view = v; persist(); };
+  } else view.bind(sim);
   old?.free();
-  hud!.bind(current);
+  hud!.bind(sim, fxInfo(fx, mode));
   hud!.setView(save.settings.view);
-  current.on('done', () => setTimeout(() => finishRace(current), 1600));
+  const back = location.hash || '#season';
+  session = { fx, mode, sim, before: rankMap(), back };
+  sim.on('done', () => setTimeout(() => finishRace(sim), skipping ? 300 : 1400));
   document.body.classList.remove('menu');
   ui.replaceChildren(hud!.root); hud!.root.hidden = false;
   startLoop();
 }
 
-function finishRace(s: Sim) {
-  if (s !== sim) return;
-  const me = s.racers.find(r => r.isPlayer)!;
-  const points = POINTS[me.place - 1] ?? 0;
-  const newBest = save.stats.bestTime === null || me.time < save.stats.bestTime;
-  recordRace(save, { at: Date.now(), track: TRACK.id, place: me.place, time: me.time, points, seed: s.seed });
-  void writeSave(save);
-  ui.querySelector('.results')?.remove();
-  ui.appendChild(resultsSheet(s.order, me, points, newBest, { again: startRace, home: showHome }));
+async function skip() {
+  if (!session || skipping || session.sim.state === 'done') return;
+  skipping = true; hud!.skipping(true);
+  await simulate(session.sim);
+  skipping = false; hud!.skipping(false);
 }
 
-// ---------- backup ----------
-function backup() {
-  const blob = new Blob([JSON.stringify(save, null, 2)], { type: 'application/json' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `marble-racer-save-${new Date().toLocaleDateString('sv')}.json`;
-  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+function finishRace(sim: Sim) {
+  if (!session || session.sim !== sim) return;
+  const { fx, mode, before } = session;
+  const entries = sim.results();
+  let ev: ReturnType<typeof applyResult> = {};
+  if (mode === 'live') { ev = applyResult(save, fx, entries, sim.leadChanges); persist(); }
+  ui.querySelector('.results')?.remove();
+  ui.appendChild(raceSheet(save, fx, entries, before, rankMap(), mode, ev, {
+    next: watchNext,
+    hub: () => { const back = session?.mode === 'replay' ? session.back : '#season'; exitRace(); location.hash = back; render(); },
+  }));
 }
-async function restore(f: File) {
+
+function exitRace() {
+  stopLoop(); skipping = false;
+  session = null;
+  render();
+}
+
+async function simMany(n: number) {
+  const ov = simOverlay();
+  document.body.appendChild(ov.el);
   try {
-    const data = sanitize(JSON.parse(await f.text()));
-    save = data; await writeSave(save); notice('Progress restored'); showHome();
-  } catch { notice('That file is not a Marble Racer backup'); }
+    for (let i = 0; i < n; i++) {
+      const fx = nextFixture(save);
+      if (!fx) break;
+      const label = fx.phase === 'final' ? `Championship race ${fx.round}` : `Race ${fx.id} of 90`;
+      const sim = makeSim(save, fx);
+      const res = await simulate(sim, f => ov.set(`Race ${i + 1} of ${n} · ${trackById(fx.track).name}`, label, (i + f) / n));
+      sim.free();
+      const ev = applyResult(save, fx, res.entries, res.lc);
+      persist();
+      const w = marbleOf(save, res.entries[0].m), me = res.entries.find(x => x.m === 'you');
+      ov.last(`${label}: ${w.name} won${me ? ` · you were ${ord(me.p)}` : ''}`);
+      if (ev.finalsStarted) { notice('Regular season complete. Championship next!'); break; }
+      if (ev.champion) { notice(`${marbleOf(save, ev.champion).name} wins the championship!`); break; }
+      if (ov.stopped) break;
+    }
+  } finally {
+    ov.el.remove();
+    render();
+  }
 }
 
 // ---------- loop ----------
 function frame(t: number) {
   const dt = Math.min(0.05, (t - last) / 1000); last = t;
-  sim!.update(dt); view!.render(dt); hud!.update(dt);
+  const sim = session!.sim;
+  if (!skipping) { sim.update(dt); if (sim.raceT > MAX_RACE_SECONDS) sim.forceFinish(); }
+  view!.render(dt); hud!.update(dt);
   raf = requestAnimationFrame(frame);
 }
 function startLoop() { cancelAnimationFrame(raf); last = performance.now(); view!.snapCamera(); raf = requestAnimationFrame(frame); }
@@ -118,8 +223,8 @@ addEventListener('resize', () => view?.resize());
   ]);
   save = await loadSave();
   void requestPersistence();
-  showHome();
+  render();
   if (new URLSearchParams(location.search).has('debug')) {
-    Object.assign(window, { __mr: { sim: () => sim, race: startRace, home: showHome, ff: (sec: number) => sim?.fastForward(sec), go: () => sim?.start(), view: () => view, hud: () => hud, save: () => save } });
+    Object.assign(window, { __mr: { save: () => save, sim: () => session?.sim, simMany, watchNext, ff: (s: number) => session?.sim.fastForward(s), render } });
   }
 })();

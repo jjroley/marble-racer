@@ -20,16 +20,18 @@ const basis = (f: ReturnType<typeof frameOf>) => new THREE.Quaternion().setFromR
  */
 export class View {
   readonly renderer: THREE.WebGLRenderer;
-  readonly scene = new THREE.Scene();
+  scene!: THREE.Scene;
   readonly cam = new THREE.PerspectiveCamera(60, 1, 0.05, 500);
   target: CamTarget = 'leader';
   view: CamView = 'chase';
   private sim!: Sim;
-  private sun: THREE.DirectionalLight;
+  private sun!: THREE.DirectionalLight;
   private propObjs: { prop: Prop; obj: THREE.Object3D; ring?: THREE.MeshStandardMaterial }[] = [];
   private marbles: { racer: Racer; mesh: THREE.Mesh }[] = [];
   private lamps: { mat: THREE.MeshStandardMaterial; glow: THREE.Sprite; pulse: number }[] = [];
   private boostTex!: THREE.CanvasTexture;
+  private envTex: THREE.Texture;
+  private built = new Map<string, Pick<View, 'scene'> & { sun: THREE.DirectionalLight; propObjs: View['propObjs']; lamps: View['lamps']; boostTex: THREE.CanvasTexture }>();
   private camPos = new V3(); private camLook = new V3(); private camUp = new V3(0, 1, 0);
   private snap = true;
   private finishHold = 0;
@@ -40,25 +42,35 @@ export class View {
     r.setPixelRatio(Math.min(devicePixelRatio, 2));
     r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 0.9;
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
-    const scene = this.scene;
-    scene.environment = new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(), 0.04).texture;
-    scene.environmentIntensity = 0.45;
-    scene.background = canvasTex(4, 256, (g, w, h) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#5fb8ee'); gr.addColorStop(0.55, '#a9dcf7'); gr.addColorStop(1, '#fdf1dc'); g.fillStyle = gr; g.fillRect(0, 0, w, h); });
-    scene.fog = new THREE.Fog('#d9eef7', 45, 150);
-    scene.add(new THREE.HemisphereLight('#dff3ff', '#e8c9a0', 0.55));
-    const sun = this.sun = new THREE.DirectionalLight('#fff4e0', 1.9);
-    sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -0.0008;
-    Object.assign(sun.shadow.camera, { left: -12, right: 12, top: 12, bottom: -12, near: 1, far: 60 });
-    scene.add(sun, sun.target);
-    this.sim = sim;
-    this.buildTrack(sim);
-    this.buildProps(sim);
-    this.buildFinish(sim);
+    this.envTex = new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(), 0.04).texture;
     this.bind(sim);
     this.resize();
   }
 
-  // ---------- scenery ----------
+  // ---------- scenery (built once per track, then reused) ----------
+  private useTrack(sim: Sim) {
+    const id = sim.spec.id;
+    let b = this.built.get(id);
+    if (!b) {
+      const th = sim.spec.theme;
+      this.scene = new THREE.Scene(); this.propObjs = []; this.lamps = [];
+      const scene = this.scene;
+      scene.environment = this.envTex; scene.environmentIntensity = 0.45;
+      scene.background = canvasTex(4, 256, (g, w, h) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, th.sky[0]); gr.addColorStop(0.55, th.sky[1]); gr.addColorStop(1, th.sky[2]); g.fillStyle = gr; g.fillRect(0, 0, w, h); });
+      scene.fog = new THREE.Fog(th.fog, 45, 150);
+      scene.add(new THREE.HemisphereLight('#dff3ff', '#e8c9a0', 0.55));
+      const sun = this.sun = new THREE.DirectionalLight('#fff4e0', 1.9);
+      sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -0.0008;
+      Object.assign(sun.shadow.camera, { left: -12, right: 12, top: 12, bottom: -12, near: 1, far: 60 });
+      scene.add(sun, sun.target);
+      this.buildTrack(sim); this.buildProps(sim); this.buildFinish(sim);
+      b = { scene, sun, propObjs: this.propObjs, lamps: this.lamps, boostTex: this.boostTex };
+      this.built.set(id, b);
+    }
+    for (const m of this.marbles) this.scene?.remove(m.mesh);
+    ({ scene: this.scene, sun: this.sun, propObjs: this.propObjs, lamps: this.lamps, boostTex: this.boostTex } = b);
+  }
+
   private strip(rows: [THREE.Vector3, THREE.Vector3, number][], mat: THREE.Material, shadow = true) {
     const pos: number[] = [], uv: number[] = [], idx: number[] = [];
     rows.forEach(([A, B, v], i) => { pos.push(A.x, A.y, A.z, B.x, B.y, B.z); uv.push(0, v, 1, v); if (i) { const o = (i - 1) * 2; idx.push(o, o + 1, o + 2, o + 1, o + 3, o + 2); } });
@@ -67,16 +79,16 @@ export class View {
   }
 
   private buildTrack(sim: Sim) {
-    const S = sim.track.samples, scene = this.scene;
+    const S = sim.track.samples, scene = this.scene, th = sim.spec.theme;
     const floorTex = canvasTex(128, 256, (g, w, h) => {
-      g.fillStyle = '#ff7a2e'; g.fillRect(0, 0, w, h); g.fillStyle = '#ff9447';
+      g.fillStyle = th.floor; g.fillRect(0, 0, w, h); g.fillStyle = th.stripe;
       for (let y = 0; y < h; y += 128) { g.beginPath(); g.moveTo(18, y + 20); g.lineTo(64, y + 70); g.lineTo(110, y + 20); g.lineTo(110, y + 44); g.lineTo(64, y + 94); g.lineTo(18, y + 44); g.fill(); }
       g.fillStyle = '#fff'; g.fillRect(0, 0, 7, h); g.fillRect(w - 7, 0, 7, h);
     });
     floorTex.wrapS = floorTex.wrapT = THREE.RepeatWrapping; floorTex.anisotropy = 4;
     const DS = THREE.DoubleSide;
     const matFloor = new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.55, envMapIntensity: 0.35, side: DS });
-    const matSide = new THREE.MeshStandardMaterial({ color: '#d4521b', roughness: 0.6, side: DS });
+    const matSide = new THREE.MeshStandardMaterial({ color: th.side, roughness: 0.6, side: DS });
     const matGlass = new THREE.MeshStandardMaterial({ color: '#fff', roughness: 0.1, transparent: true, opacity: 0.26, depthWrite: false, side: DS });
     const matCap = new THREE.MeshStandardMaterial({ color: '#fff', roughness: 0.35, side: DS });
     const top: [THREE.Vector3, THREE.Vector3, number][] = [], bot: typeof top = [];
@@ -104,9 +116,9 @@ export class View {
     // ground and support pillars
     let minY = Infinity; for (const q of S) minY = Math.min(minY, q.p.y);
     const groundY = minY - 7;
-    const ground = new THREE.Mesh(new THREE.CircleGeometry(400, 64), new THREE.MeshStandardMaterial({ color: '#f1dfb8', roughness: 1 }));
+    const ground = new THREE.Mesh(new THREE.CircleGeometry(400, 64), new THREE.MeshStandardMaterial({ color: th.ground, roughness: 1 }));
     ground.rotation.x = -Math.PI / 2; ground.position.y = groundY; scene.add(ground);
-    const matP = new THREE.MeshStandardMaterial({ color: '#fff7ea', roughness: 0.7 });
+    const matP = new THREE.MeshStandardMaterial({ color: th.pillar, roughness: 0.7 });
     for (let s = 3; s < sim.end - 1; s += 6) {
       const T = sim.track.at(s), topY = T.p.y - FT;
       if (S.some(q => q.p.y < topY - 0.3 && Math.hypot(q.p.x - T.p.x, q.p.z - T.p.z) < q.w / 2 + 1.2)) continue;
@@ -217,11 +229,12 @@ export class View {
 
   // ---------- per race ----------
   bind(sim: Sim) {
+    this.useTrack(sim);
     this.sim = sim;
     // moving props come in the same order for the same track, so swap in the new bodies
     let k = 0;
     for (const p of sim.props) { if (p.kind === 'boost') continue; this.propObjs[k].prop = p; k++; }
-    for (const m of this.marbles) { this.scene.remove(m.mesh); (m.mesh.material as THREE.MeshPhysicalMaterial).map?.dispose(); (m.mesh.material as THREE.Material).dispose(); }
+    for (const m of this.marbles) { (m.mesh.material as THREE.MeshPhysicalMaterial).map?.dispose(); (m.mesh.material as THREE.Material).dispose(); }
     this.marbles = sim.racers.map((racer, i) => {
       const tex = new THREE.CanvasTexture(marbleCanvas(racer, i + 1)); tex.colorSpace = THREE.SRGBColorSpace;
       const glass = racer.pattern === 'glass';

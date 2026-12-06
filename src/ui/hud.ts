@@ -4,17 +4,20 @@ import { $, esc, fmtTime, html, ordinal } from './dom';
 
 /** In-race overlay: clock, standings, countdown, toasts, camera controls. */
 export class Hud {
+  skipping(on: boolean) { const b = $<HTMLButtonElement>('.skip-btn', this.root); b.disabled = on; b.textContent = on ? 'Skipping…' : 'Skip'; }
   readonly root: HTMLElement;
   private sim!: Sim;
   private uiT = 0;
   private toastT = 0;
   onMenu = () => {};
+  onSkip = () => {};
   onViewChange = (_v: CamView) => {};
 
   constructor(private view: View) {
     this.root = html(`<div class="race-ui" hidden>
       <section class="hud" aria-label="Standings">
-        <div class="hud-top"><span class="num clock">0:00.0</span><button type="button" class="pill-btn menu-btn">Menu</button></div>
+        <div class="hud-top"><span class="num clock">0:00.0</span><span class="hud-btns"><button type="button" class="pill-btn skip-btn">Skip</button><button type="button" class="pill-btn menu-btn">Exit</button></span></div>
+        <p class="fx-info"></p>
         <ol class="rows"></ol>
       </section>
       <div class="view" role="group" aria-label="Camera angle">
@@ -26,6 +29,7 @@ export class Hud {
       <nav class="cams" aria-label="Follow"></nav>
     </div>`);
     $('.menu-btn', this.root).addEventListener('click', () => this.onMenu());
+    $('.skip-btn', this.root).addEventListener('click', () => this.onSkip());
     $('.view', this.root).addEventListener('click', e => {
       const b = (e.target as HTMLElement).closest('button'); if (!b) return;
       this.setView(b.dataset.v as CamView); this.onViewChange(this.view.view);
@@ -49,8 +53,10 @@ export class Hud {
     this.root.querySelectorAll<HTMLButtonElement>('.cams button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.cam === String(t))));
   }
 
-  bind(sim: Sim) {
+  bind(sim: Sim, info: string) {
     this.sim = sim;
+    $('.fx-info', this.root).textContent = info;
+    $<HTMLButtonElement>('.skip-btn', this.root).disabled = false;
     const order = [...sim.racers].sort((a, b) => +b.isPlayer - +a.isPlayer);
     $('.rows', this.root).innerHTML = sim.racers.map(r => `<li data-i="${r.i}" class="${r.isPlayer ? 'me' : ''}"><b></b><i style="--c:${r.color}"></i><span>${esc(r.name)}</span><em></em></li>`).join('');
     $('.cams', this.root).innerHTML = `<button type="button" data-cam="leader"><svg viewBox="0 0 24 24" fill="none" stroke="#ffd23f" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/></svg>Leader</button>` +

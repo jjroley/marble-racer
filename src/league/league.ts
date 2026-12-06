@@ -1,0 +1,97 @@
+import type { Fixture, RaceResult, SaveData, SeasonState } from '../core/save';
+import { FINAL_WINS_NEEDED } from '../core/save';
+import type { RaceEntry } from '../game/sim';
+import { TRACKS } from '../game/tracks';
+import { makeRng, newSeed, shuffle } from '../core/rng';
+import { PLAYER_ID, ROSTER } from './roster';
+import { standings } from './stats';
+
+export const ALL_IDS = [PLAYER_ID, ...ROSTER.map(m => m.id)];
+export const RACES_PER_ROUND = 30, ROUNDS = 3;
+
+/**
+ * The 25 marbles are the points of the affine plane over Z5. Its 30 lines hold 5 points each,
+ * every pair of points shares exactly one line, and the lines split into 6 parallel classes that
+ * each cover all 25 points once. So one round = 30 races in which every pair meets exactly once,
+ * grouped into 6 matchdays where every marble races exactly once.
+ */
+export function affineRound(ids: string[]): string[][][] {
+  const pt = (x: number, y: number) => ids[x * 5 + y];
+  const days: string[][][] = [];
+  for (let m = 0; m < 5; m++) days.push([0, 1, 2, 3, 4].map(b => [0, 1, 2, 3, 4].map(x => pt(x, (m * x + b) % 5))));
+  days.push([0, 1, 2, 3, 4].map(c => [0, 1, 2, 3, 4].map(y => pt(c, y))));
+  return days;
+}
+
+export function newSeason(save: SaveData): SeasonState {
+  const n = (save.archive.at(-1)?.n ?? save.season?.n ?? 0) + 1;
+  const rng = makeRng(newSeed());
+  const trackOrder = shuffle(TRACKS.map(t => t.id), rng);
+  const fixtures: Fixture[] = [];
+  for (let r = 0; r < ROUNDS; r++) {
+    const days = shuffle(affineRound(shuffle(ALL_IDS, rng)), rng);
+    days.forEach((races, d) => shuffle(races, rng).forEach((marbles, k) => {
+      fixtures.push({ id: fixtures.length + 1, phase: 'regular', round: r + 1, day: d + 1, slot: k + 1, track: trackOrder[r], seed: Math.floor(rng() * 2 ** 32), marbles: shuffle(marbles, rng) });
+    }));
+  }
+  return { n, phase: 'regular', trackOrder, fixtures, next: 0, finalists: [], finalFixtures: [], finalWins: {}, champion: null };
+}
+
+/** The race that is up next, creating the next championship race when needed. */
+export function nextFixture(save: SaveData): Fixture | null {
+  const s = save.season;
+  if (!s || s.phase === 'done') return null;
+  if (s.phase === 'regular') return s.fixtures[s.next] ?? null;
+  const k = s.finalFixtures.length;
+  const last = s.finalFixtures.at(-1);
+  if (last && !save.results.some(r => r.season === s.n && r.phase === 'final' && r.id === last.id)) return last;
+  const f: Fixture = { id: RACES_PER_ROUND * ROUNDS + k + 1, phase: 'final', round: k + 1, day: 0, slot: 0, track: s.trackOrder[k % s.trackOrder.length], seed: newSeed(), marbles: shuffle(s.finalists, makeRng(newSeed())) };
+  s.finalFixtures.push(f);
+  return f;
+}
+
+/** Record a finished race and move the season forward. Returns what changed. */
+export function applyResult(save: SaveData, fx: Fixture, entries: RaceEntry[], lc: number): { finalsStarted?: boolean; champion?: string } {
+  const s = save.season!;
+  save.results.push({ ...fx, season: s.n, at: Date.now(), entries, lc, pt: fx.marbles.includes(PLAYER_ID) ? save.player.trait : undefined });
+  if (fx.phase === 'regular') {
+    s.next++;
+    if (s.next >= s.fixtures.length) {
+      s.phase = 'final';
+      s.finalists = standings(seasonResults(save, s.n, 'regular')).slice(0, 5).map(r => r.id);
+      s.finalWins = Object.fromEntries(s.finalists.map(id => [id, 0]));
+      return { finalsStarted: true };
+    }
+    return {};
+  }
+  const w = entries[0].m;
+  s.finalWins[w] = (s.finalWins[w] ?? 0) + 1;
+  if (s.finalWins[w] >= FINAL_WINS_NEEDED) {
+    s.phase = 'done'; s.champion = w;
+    save.archive.push({ n: s.n, champion: w, finalists: s.finalists, finalWins: { ...s.finalWins }, standings: standings(seasonResults(save, s.n, 'regular')), finishedAt: Date.now() });
+    return { champion: w };
+  }
+  return {};
+}
+
+export function seasonResults(save: SaveData, n: number, phase?: 'regular' | 'final'): RaceResult[] {
+  return save.results.filter(r => r.season === n && (!phase || r.phase === phase));
+}
+
+/** Where the season stands, for headers. */
+export function progressLabel(save: SaveData): string {
+  const s = save.season;
+  if (!s) return '';
+  if (s.phase === 'done') return `Season ${s.n} complete`;
+  if (s.phase === 'final') return `Season ${s.n} · Championship · race ${s.finalFixtures.length || 1}`;
+  const f = s.fixtures[s.next];
+  return `Season ${s.n} · Round ${f.round} · Matchday ${f.day} · Race ${f.slot} of 5`;
+}
+
+/** Index of the next regular-season race that includes this marble, or -1. */
+export function nextRaceFor(save: SaveData, id: string): number {
+  const s = save.season;
+  if (!s || s.phase !== 'regular') return -1;
+  for (let i = s.next; i < s.fixtures.length; i++) if (s.fixtures[i].marbles.includes(id)) return i;
+  return -1;
+}

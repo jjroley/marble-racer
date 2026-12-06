@@ -4,16 +4,6 @@ import { makeRng } from '../core/rng';
 export const COLORS = ['#e8344e', '#ff6a1f', '#f5a623', '#ffd23f', '#4cc23a', '#16b39a', '#1fb5e8', '#2f6fe8', '#7a5cff', '#e04fb0', '#f4f1ea', '#23262e'];
 export const ACCENTS = ['#ffffff', '#ffd0d8', '#fff3c4', '#f4ff9e', '#c4e6ff', '#9fe8ff', '#ffb36b', '#23262e'];
 
-export const RIVALS: Look[] = [
-  { name: 'Ruby', color: '#e8344e', accent: '#ffd0d8', pattern: 'swirl' },
-  { name: 'Cobalt', color: '#2f6fe8', accent: '#c4e6ff', pattern: 'swirl' },
-  { name: 'Lime', color: '#4cc23a', accent: '#f4ff9e', pattern: 'stripes' },
-  { name: 'Amber', color: '#f5a623', accent: '#fff3c4', pattern: 'swirl' },
-  { name: 'Onyx', color: '#23262e', accent: '#9fe8ff', pattern: 'swirl' },
-  { name: 'Coral', color: '#ff6a1f', accent: '#ffffff', pattern: 'dots' },
-  { name: 'Teal', color: '#16b39a', accent: '#ffffff', pattern: 'stripes' },
-  { name: 'Pearl', color: '#f4f1ea', accent: '#ffb36b', pattern: 'glass' },
-];
 
 export const DEFAULT_LOOK: Look = { name: 'You', color: '#7a5cff', accent: '#ffffff', pattern: 'swirl' };
 

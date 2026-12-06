@@ -1,29 +1,77 @@
-import type { Look, Pattern } from './types';
+import type { Look, Pattern, TraitId } from './types';
+import { TRAIT_IDS } from './types';
+import type { RaceEntry } from '../game/sim';
 import { DEFAULT_LOOK } from '../game/marbles';
 
-/** Everything that survives between sessions. Bump `v` and add a migration when this changes. */
-export interface RaceRecord { at: number; track: string; place: number; time: number; points: number; seed: number }
+/** The player's customizable marble. */
+export interface PlayerMarble extends Look { trait: TraitId }
+
+/** A race on the calendar. Marbles are listed in grid order. */
+export interface Fixture {
+  id: number;
+  phase: 'regular' | 'final';
+  round: number; // 1-3 in the regular season; final race number in the championship
+  day: number;   // matchday within the round (1-6); 0 in the championship
+  slot: number;  // race within the matchday (1-5)
+  track: string;
+  seed: number;
+  marbles: string[];
+}
+
+/** A finished race. Everything needed to rebuild every stat, and to replay the race exactly. */
+export interface RaceResult extends Fixture {
+  season: number;
+  at: number;
+  entries: RaceEntry[];
+  lc: number;          // lead changes
+  pt?: TraitId;        // player's trait at the time, for exact replays
+}
+
+export interface SeasonState {
+  n: number;
+  phase: 'regular' | 'final' | 'done';
+  trackOrder: string[];
+  fixtures: Fixture[];
+  next: number;
+  finalists: string[];
+  finalFixtures: Fixture[];
+  finalWins: Record<string, number>;
+  champion: string | null;
+}
+
+export interface StandingRow { id: string; pts: number; races: number; w: number; p2: number; p3: number; p4: number; p5: number; avg: number }
+export interface SeasonArchive {
+  n: number;
+  champion: string;
+  finalists: string[];
+  finalWins: Record<string, number>;
+  standings: StandingRow[];
+  finishedAt: number;
+}
+
 export interface SaveData {
-  v: 1;
-  player: Look;
-  stats: { races: number; wins: number; podiums: number; points: number; bestTime: number | null };
-  history: RaceRecord[];
+  v: 2;
+  player: PlayerMarble;
+  season: SeasonState | null;
+  results: RaceResult[];
+  archive: SeasonArchive[];
   settings: { view: 'chase' | 'top' };
 }
 
-export const POINTS = [10, 6, 4, 2, 1];
-const KEY = 'save';
-const HISTORY_MAX = 50;
+export const SCORING = [5, 3, 1, 0, 0];
+export const FINAL_WINS_NEEDED = 3;
 
 export const defaultSave = (): SaveData => ({
-  v: 1,
-  player: { ...DEFAULT_LOOK },
-  stats: { races: 0, wins: 0, podiums: 0, points: 0, bestTime: null },
-  history: [],
+  v: 2,
+  player: { ...DEFAULT_LOOK, trait: 'balanced' },
+  season: null,
+  results: [],
+  archive: [],
   settings: { view: 'chase' },
 });
 
 // ---------- IndexedDB (falls back to localStorage if unavailable) ----------
+const KEY = 'save';
 let dbp: Promise<IDBDatabase> | null = null;
 function db(): Promise<IDBDatabase> {
   return dbp ??= new Promise((res, rej) => {
@@ -45,25 +93,29 @@ async function idbSet(key: string, val: unknown): Promise<void> {
 const isHex = (s: unknown): s is string => typeof s === 'string' && /^#[0-9a-f]{6}$/i.test(s);
 const PATTERNS: Pattern[] = ['swirl', 'stripes', 'dots', 'glass'];
 
-/** Accepts anything (old saves, imported files) and returns a valid save. */
+function cleanPlayer(p: Partial<PlayerMarble> | undefined): PlayerMarble {
+  const d = defaultSave().player;
+  p ??= {};
+  return {
+    name: typeof p.name === 'string' && p.name.trim() ? p.name.trim().slice(0, 12) : d.name,
+    color: isHex(p.color) ? p.color : d.color,
+    accent: isHex(p.accent) ? p.accent : d.accent,
+    pattern: PATTERNS.includes(p.pattern as Pattern) ? p.pattern as Pattern : d.pattern,
+    trait: TRAIT_IDS.includes(p.trait as TraitId) ? p.trait as TraitId : 'balanced',
+  };
+}
+
+/** Accepts anything (older saves, imported files) and returns a valid save. */
 export function sanitize(raw: unknown): SaveData {
   const d = defaultSave();
   if (!raw || typeof raw !== 'object') return d;
-  const r = raw as Partial<SaveData>;
-  const p = (r.player ?? {}) as Partial<Look>;
-  d.player = {
-    name: typeof p.name === 'string' && p.name.trim() ? p.name.trim().slice(0, 12) : d.player.name,
-    color: isHex(p.color) ? p.color : d.player.color,
-    accent: isHex(p.accent) ? p.accent : d.player.accent,
-    pattern: PATTERNS.includes(p.pattern as Pattern) ? p.pattern as Pattern : d.player.pattern,
-  };
-  const s = (r.stats ?? {}) as Partial<SaveData['stats']>;
-  const n = (x: unknown) => (typeof x === 'number' && isFinite(x) && x >= 0 ? Math.floor(x) : 0);
-  d.stats = { races: n(s.races), wins: n(s.wins), podiums: n(s.podiums), points: n(s.points), bestTime: typeof s.bestTime === 'number' && s.bestTime > 0 ? s.bestTime : null };
-  d.history = Array.isArray(r.history) ? r.history.filter(h => h && typeof h.place === 'number' && typeof h.time === 'number').slice(0, HISTORY_MAX).map(h => ({
-    at: n(h.at), track: String(h.track ?? ''), place: n(h.place), time: +h.time, points: n(h.points), seed: n(h.seed),
-  })) : [];
-  d.settings.view = r.settings?.view === 'top' ? 'top' : 'chase';
+  const r = raw as Partial<SaveData> & { v?: number };
+  d.player = cleanPlayer(r.player);
+  if (r.settings?.view === 'top') d.settings.view = 'top';
+  if (r.v !== 2) return d; // v1 had no league; keep the marble, start fresh
+  if (Array.isArray(r.results)) d.results = r.results.filter(x => x && Array.isArray(x.entries) && typeof x.season === 'number');
+  if (Array.isArray(r.archive)) d.archive = r.archive.filter(x => x && typeof x.n === 'number' && typeof x.champion === 'string');
+  if (r.season && Array.isArray(r.season.fixtures) && typeof r.season.n === 'number') d.season = r.season;
   return d;
 }
 
@@ -80,14 +132,4 @@ export async function writeSave(data: SaveData): Promise<void> {
 /** Ask the browser not to evict our data when the phone is low on space. */
 export async function requestPersistence() {
   try { if (navigator.storage?.persist && !(await navigator.storage.persisted())) await navigator.storage.persist(); } catch { /* not supported */ }
-}
-
-export function recordRace(data: SaveData, rec: RaceRecord) {
-  const s = data.stats;
-  s.races++; s.points += rec.points;
-  if (rec.place === 1) s.wins++;
-  if (rec.place <= 3) s.podiums++;
-  if (s.bestTime === null || rec.time < s.bestTime) s.bestTime = rec.time;
-  data.history.unshift(rec);
-  data.history.length = Math.min(data.history.length, HISTORY_MAX);
 }
