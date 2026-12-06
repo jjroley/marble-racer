@@ -11,12 +11,13 @@ import { trackById } from './game/tracks';
 import { marblePreview } from './game/marbles';
 import { Hud } from './ui/hud';
 import { garageScreen, raceSheet, simOverlay } from './ui/screens';
-import { hubPage, historyPage, profilePage, racePage, standingsPage, statsPage, type UiState } from './ui/pages';
+import { alertsPage, hubPage, historyPage, profilePage, racePage, standingsPage, statsPage, type UiState } from './ui/pages';
 import { $, html } from './ui/dom';
-import { ord } from './ui/parts';
+import { ord, setUnread } from './ui/parts';
 import { loadSave, writeSave, requestPersistence, sanitize, type Fixture, type SaveData } from './core/save';
 import type { TraitId } from './core/types';
-import { ALL_IDS, applyResult, newSeason, nextFixture, seasonResults } from './league/league';
+import { ALL_IDS, applyResult, newSeason, nextFixture, seasonResults, type ApplyOutcome } from './league/league';
+import { personalBests } from './league/records';
 import { makeSim, marbleOf, simulate, MAX_RACE_SECONDS } from './league/runner';
 import { standings } from './league/stats';
 
@@ -45,6 +46,7 @@ function render() {
   document.body.classList.add('menu');
   const route = location.hash.slice(1) || 'season';
   const ctx = { save, ui: uiState };
+  setUnread(save.notices.filter(n => !n.read).length);
   const [name, ...rest] = route.split('-');
   if (name === 'garage') {
     ui.replaceChildren(garageScreen(save.player, !!save.season && save.season.phase !== 'done', {
@@ -60,6 +62,7 @@ function render() {
     case 'history': markup = historyPage(ctx, rest[0] ? +rest[0] : undefined) + dataCard(); break;
     case 'marble': markup = profilePage(ctx, rest.join('-')); break;
     case 'race': markup = racePage(ctx, +rest[0], +rest[1]); break;
+    case 'alerts': markup = alertsPage(ctx); break;
     default: markup = hubPage(ctx);
   }
   const scroll = route === lastRoute ? ui.querySelector('.page')?.scrollTop ?? 0 : 0;
@@ -67,6 +70,7 @@ function render() {
   if (name === 'history') ui.querySelector('.page')!.append(...[...ui.querySelectorAll('.data-card')]);
   ui.querySelectorAll<HTMLElement>('[data-pv]').forEach(el => el.replaceChildren(marblePreview(marbleOf(save, el.dataset.pv!), +el.dataset.size!, 1)));
   const pg = ui.querySelector('.page'); if (pg) pg.scrollTop = scroll;
+  if (name === 'alerts' && save.notices.some(n => !n.read)) { save.notices.forEach(n => { n.read = true; }); persist(); }
   lastRoute = route;
 }
 function goBack() { if (history.length > 1) history.back(); else location.hash = '#season'; }
@@ -164,6 +168,8 @@ function startRace(fx: Fixture, mode: 'live' | 'replay', playerTrait?: TraitId) 
   } else view.bind(sim);
   old?.free();
   hud!.cardFor = cardInfo(fx);
+  const table = save.season ? standings(seasonResults(save, save.season.n, 'regular'), ALL_IDS) : [];
+  hud!.rankFor = id => { const i = table.findIndex(r => r.id === id); return i >= 0 && table[i].races ? ord(i + 1) : ''; };
   hud!.bind(sim, fxInfo(fx, mode));
   hud!.setView(save.settings.view);
   const back = location.hash || '#season';
@@ -185,8 +191,12 @@ function finishRace(sim: Sim) {
   if (!session || session.sim !== sim) return;
   const { fx, mode, before } = session;
   const entries = sim.results();
-  let ev: ReturnType<typeof applyResult> = {};
+  let ev: ApplyOutcome;
   if (mode === 'live') { ev = applyResult(save, fx, entries, sim.leadChanges); persist(); }
+  else {
+    const idx = save.results.findIndex(r => r === fx);
+    ev = { notices: [], pbs: idx >= 0 ? personalBests(save.results.slice(0, idx), save.results[idx]) : [] };
+  }
   ui.querySelector('.results')?.remove();
   ui.appendChild(raceSheet(save, fx, entries, before, rankMap(), mode, ev, {
     next: watchNext,
@@ -202,6 +212,7 @@ function exitRace() {
 
 async function simMany(n: number) {
   const ov = simOverlay();
+  let records = 0;
   document.body.appendChild(ov.el);
   try {
     for (let i = 0; i < n; i++) {
@@ -214,7 +225,8 @@ async function simMany(n: number) {
       const ev = applyResult(save, fx, res.entries, res.lc);
       persist();
       const w = marbleOf(save, res.entries[0].m), me = res.entries.find(x => x.m === 'you');
-      ov.last(`${label}: ${w.name} won${me ? ` · you were ${ord(me.p)}` : ''}`);
+      records += ev.notices.length;
+      ov.last(ev.notices.length ? `Record! ${ev.notices[0].title}` : `${label}: ${w.name} won${me ? ` · you were ${ord(me.p)}` : ''}`);
       if (ev.finalsStarted) { notice('Regular season complete. Championship next!'); break; }
       if (ev.champion) { notice(`${marbleOf(save, ev.champion).name} wins the championship!`); break; }
       if (ov.stopped) break;
@@ -222,6 +234,7 @@ async function simMany(n: number) {
   } finally {
     ov.el.remove();
     render();
+    if (records) setTimeout(() => notice(`${records} new record${records === 1 ? '' : 's'} · see Alerts`), 400);
   }
 }
 

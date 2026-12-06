@@ -316,3 +316,30 @@ table.data { border-collapse: collapse; width: max-content; min-width: 100%; fon
 .mc-head small { color: var(--mute); font-style: italic; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mcard p { margin: 3px 0 0; font-size: 13px; font-variant-numeric: tabular-nums; }
 .mc-track { color: var(--gold); }
+
+/* season place beside names in the live list */
+.rows .sr { margin-left: 5px; font-size: 11px; font-weight: 400; color: var(--mute); }
+
+/* results: personal bests and records */
+.pbs, .recs-broken { margin: 0 0 10px; }
+.pbs h4, .recs-broken h4 { margin: 4px 0 4px; font-size: 13px; color: var(--gold); }
+.pbs ul, .recs-broken ul { list-style: none; margin: 0; padding: 0; }
+.pbs li { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto auto; gap: 8px; align-items: center; min-height: 28px; font-size: 14px; }
+.pbs li.me span { color: var(--gold); font-weight: 600; }
+.pbs b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.pbs em { font-style: normal; color: #6be38a; font-variant-numeric: tabular-nums; font-size: 13px; }
+.recs-broken li { display: flex; flex-direction: column; gap: 1px; padding: 6px 10px; margin-bottom: 6px; border-radius: 10px; background: rgba(255, 210, 63, .12); border-left: 3px solid var(--gold); }
+.recs-broken small, .alerts small { font-size: 11px; color: var(--gold); font-weight: 600; }
+.recs-broken b { font-size: 14px; } .recs-broken span { font-size: 12px; color: var(--mute); }
+.results { max-height: calc(100vh - var(--safe-t) - var(--safe-b) - 150px); overflow-y: auto; }
+
+/* alerts */
+.tabs { grid-template-columns: repeat(5, 1fr); }
+.tabs a { position: relative; font-size: 11px; }
+.badge-n { position: absolute; top: 2px; left: calc(50% + 6px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px; background: var(--accent); color: #fff; font-size: 11px; display: grid; place-items: center; }
+.sub.dark { color: #0d1420; }
+.alerts { list-style: none; margin: 0; padding: 0; }
+.alerts a { display: flex; flex-direction: column; gap: 2px; padding: 10px 14px; border-bottom: 1px solid var(--line); text-decoration: none; }
+.alerts li.unread a { background: rgba(255, 210, 63, .08); box-shadow: inset 3px 0 0 var(--gold); }
+.alerts b { font-size: 15px; } .alerts span { font-size: 13px; color: var(--mute); }
+.alerts .k-pb small { color: #6be38a; }

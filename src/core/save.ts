@@ -2,6 +2,7 @@ import type { Look, Pattern, TraitId } from './types';
 import { TRAIT_IDS } from './types';
 import type { RaceEntry } from '../game/sim';
 import { DEFAULT_LOOK } from '../game/marbles';
+import type { Notice } from '../league/records';
 
 /** The player's customizable marble. */
 export interface PlayerMarble extends Look { trait: TraitId }
@@ -55,6 +56,8 @@ export interface SaveData {
   season: SeasonState | null;
   results: RaceResult[];
   archive: SeasonArchive[];
+  notices: Notice[];
+  noticeSeq: number;
   settings: { view: 'chase' | 'top' };
 }
 
@@ -67,6 +70,8 @@ export const defaultSave = (): SaveData => ({
   season: null,
   results: [],
   archive: [],
+  notices: [],
+  noticeSeq: 0,
   settings: { view: 'chase' },
 });
 
@@ -115,6 +120,8 @@ export function sanitize(raw: unknown): SaveData {
   if (r.v !== 2) return d; // v1 had no league; keep the marble, start fresh
   if (Array.isArray(r.results)) d.results = r.results.filter(x => x && Array.isArray(x.entries) && typeof x.season === 'number');
   if (Array.isArray(r.archive)) d.archive = r.archive.filter(x => x && typeof x.n === 'number' && typeof x.champion === 'string');
+  if (Array.isArray(r.notices)) d.notices = r.notices.filter(x => x && typeof x.title === 'string').slice(-300);
+  d.noticeSeq = typeof r.noticeSeq === 'number' ? r.noticeSeq : d.notices.length;
   if (r.season && Array.isArray(r.season.fixtures) && typeof r.season.n === 'number') d.season = r.season;
   return d;
 }

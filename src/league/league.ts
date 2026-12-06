@@ -5,6 +5,7 @@ import { TRACKS } from '../game/tracks';
 import { makeRng, newSeed, shuffle } from '../core/rng';
 import { PLAYER_ID, ROSTER } from './roster';
 import { standings } from './stats';
+import { detectRecords, personalBests, type Notice } from './records';
 
 export const ALL_IDS = [PLAYER_ID, ...ROSTER.map(m => m.id)];
 export const RACES_PER_ROUND = 30, ROUNDS = 3;
@@ -51,27 +52,35 @@ export function nextFixture(save: SaveData): Fixture | null {
 }
 
 /** Record a finished race and move the season forward. Returns what changed. */
-export function applyResult(save: SaveData, fx: Fixture, entries: RaceEntry[], lc: number): { finalsStarted?: boolean; champion?: string } {
+export interface ApplyOutcome { finalsStarted?: boolean; champion?: string; notices: Notice[]; pbs: { m: string; t: number; prev: number }[] }
+
+export function applyResult(save: SaveData, fx: Fixture, entries: RaceEntry[], lc: number): ApplyOutcome {
   const s = save.season!;
-  save.results.push({ ...fx, season: s.n, at: Date.now(), entries, lc, pt: fx.marbles.includes(PLAYER_ID) ? save.player.trait : undefined });
+  const res = { ...fx, season: s.n, at: Date.now(), entries, lc, pt: fx.marbles.includes(PLAYER_ID) ? save.player.trait : undefined };
+  const notices = detectRecords(save, save.results, res).map(n => ({ ...n, id: ++save.noticeSeq, read: false }));
+  const pbs = personalBests(save.results, res);
+  save.notices.push(...notices);
+  if (save.notices.length > 300) save.notices.splice(0, save.notices.length - 300);
+  save.results.push(res);
+  const out = (x: { finalsStarted?: boolean; champion?: string }): ApplyOutcome => ({ ...x, notices, pbs });
   if (fx.phase === 'regular') {
     s.next++;
     if (s.next >= s.fixtures.length) {
       s.phase = 'final';
       s.finalists = standings(seasonResults(save, s.n, 'regular')).slice(0, 5).map(r => r.id);
       s.finalWins = Object.fromEntries(s.finalists.map(id => [id, 0]));
-      return { finalsStarted: true };
+      return out({ finalsStarted: true });
     }
-    return {};
+    return out({});
   }
   const w = entries[0].m;
   s.finalWins[w] = (s.finalWins[w] ?? 0) + 1;
   if (s.finalWins[w] >= FINAL_WINS_NEEDED) {
     s.phase = 'done'; s.champion = w;
     save.archive.push({ n: s.n, champion: w, finalists: s.finalists, finalWins: { ...s.finalWins }, standings: standings(seasonResults(save, s.n, 'regular')), finishedAt: Date.now() });
-    return { champion: w };
+    return out({ champion: w });
   }
-  return {};
+  return out({});
 }
 
 export function seasonResults(save: SaveData, n: number, phase?: 'regular' | 'final'): RaceResult[] {

@@ -14,6 +14,8 @@ export class Hud {
   onViewChange = (_v: CamView) => {};
   /** Season standing and track times for a marble, shown while its camera is open. */
   cardFor: (id: string) => { season: string; track: string } | null = () => null;
+  /** Short season standing shown next to each name, e.g. "7th". */
+  rankFor: (id: string) => string = () => '';
 
   constructor(private view: View) {
     this.root = html(`<div class="race-ui" hidden>
@@ -70,7 +72,7 @@ export class Hud {
     $('.fx-info', this.root).textContent = info;
     $<HTMLButtonElement>('.skip-btn', this.root).disabled = false;
     const order = [...sim.racers].sort((a, b) => +b.isPlayer - +a.isPlayer);
-    $('.rows', this.root).innerHTML = sim.racers.map(r => `<li data-i="${r.i}" class="${r.isPlayer ? 'me' : ''}"><b></b><i style="--c:${r.color}"></i><span>${esc(r.name)}</span><em></em></li>`).join('');
+    $('.rows', this.root).innerHTML = sim.racers.map(r => `<li data-i="${r.i}" class="${r.isPlayer ? 'me' : ''}"><b></b><i style="--c:${r.color}"></i><span>${esc(r.name)}<small class="sr">${esc(this.rankFor(r.id))}</small></span><em></em></li>`).join('');
     $('.cams', this.root).innerHTML = `<button type="button" data-cam="leader"><svg viewBox="0 0 24 24" fill="none" stroke="#ffd23f" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/></svg>Leader</button>` +
       order.map(r => `<button type="button" data-cam="${r.i}" class="${r.isPlayer ? 'me' : ''}"><i style="--c:${r.color}"></i>${esc(r.name)}${r.isPlayer && r.name.toLowerCase() !== 'you' ? '<small>you</small>' : ''}</button>`).join('');
     const go = $('.go', this.root), count = $('.count', this.root);
@@ -106,7 +108,7 @@ export class Hud {
       $('b', li).textContent = String(k + 1);
       li.classList.toggle('fin', r.fin); li.classList.toggle('on', this.view.target === r.i);
       $('em', li).textContent = r.fin ? (r.place === 1 ? fmtTime(r.time) : '+' + (r.time - w).toFixed(2) + 's')
-        : sim.state === 'racing' && (sim.order.length || r.s < leadS - 0.05) ? `−${Math.max(0, sim.order.length ? sim.end - r.s : leadS - r.s).toFixed(1)} m` : '';
+        : sim.state === 'racing' && (sim.order.length || r.s < leadS - 0.05) ? (g => `−${g < 10 ? g.toFixed(1) : Math.round(g)} m`)(Math.max(0, sim.order.length ? sim.end - r.s : leadS - r.s)) : '';
     });
   }
 }

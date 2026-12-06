@@ -7,6 +7,7 @@ import { PLAYER_ID } from '../league/roster';
 import { marbleOf } from '../league/runner';
 import { aggregate, form, headToHead, pct, raceRecords, standings, trackRecords, type Agg } from '../league/stats';
 import { esc } from './dom';
+import { NOTICE_LABEL } from '../league/records';
 import { dot, mlink, n1, ord, pips, placeChip, raceHref, sec, table, tabBar, toggle, type Col } from './parts';
 
 export interface UiState { scope: 'season' | 'all'; h2h: 'season' | 'all'; sort: Record<string, number | undefined> }
@@ -300,4 +301,16 @@ export function profilePage({ save, ui }: Ctx, id: string): string {
     { h: 'Championship', cell: x => !x.fin ? '<span class="sub">In progress</span>' : x.fin.finalists.includes(id) ? (('champion' in x.fin && x.fin.champion === id) ? '<b class="crown">Champion</b>' : `Finalist · ${x.fin.finalWins[id] ?? 0} wins`) : '–' },
   ])}</section>`;
   return page('', body);
+}
+
+// ---------- Alerts ----------
+export function alertsPage({ save }: Ctx): string {
+  const list = [...save.notices].reverse();
+  const unread = list.filter(n => !n.read).length;
+  return page('alerts', `<h1 class="num title sm">Alerts</h1>
+    <p class="sub dark">Records broken anywhere in the league, plus your marble's personal bests.</p>
+    ${unread ? `<p class="sub dark">${unread} new since you last looked.</p>` : ''}
+    ${list.length ? `<section class="card flush"><ol class="alerts">${list.map(n => `<li class="${n.read ? '' : 'unread'} k-${n.kind}"><a href="${raceHref(n.season, n.race)}">
+      <small>${NOTICE_LABEL[n.kind]} · S${n.season} ${n.race > 90 ? `Final ${n.race - 90}` : `Race ${n.race}`}</small><b>${esc(n.title)}</b><span>${esc(n.body)}</span></a></li>`).join('')}</ol></section>`
+      : card('', '<p class="empty">No records broken yet. They start falling once each track has a few races on the books.</p>')}`);
 }
