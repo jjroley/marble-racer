@@ -354,3 +354,9 @@ table.data { border-collapse: collapse; width: max-content; min-width: 100%; fon
 .stars .on { color: var(--gold); }
 .stars button:active { transform: scale(.9); }
 .replay-note { margin: -4px 0 8px; padding: 6px 10px; border-radius: 10px; background: rgba(255, 255, 255, .08); color: var(--ink); }
+.pill-btn.danger { background: rgba(232, 52, 78, .85); color: #fff; }
+.data-card .danger { margin-top: 8px; background: rgba(232, 52, 78, .2); color: #ffb3bf; }
+.chk { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 14px; }
+.chk input { width: 20px; height: 20px; accent-color: var(--accent); }
+.ov-card .row { margin-top: 12px; }
+.ov-card .row .pill-btn { margin-top: 0; }

@@ -79,7 +79,8 @@ function dataCard() {
     <p class="sub">Everything is saved on this device. Back it up to a file to move it or keep it safe.</p>
     ${installPrompt ? '<button type="button" class="pill-btn wide" data-act="install">Install app</button>' : ''}
     ${ios ? '<p class="sub">To install: tap Share, then <b>Add to Home Screen</b>.</p>' : ''}
-    <div class="row"><button type="button" class="pill-btn" data-act="backup">Back up progress</button><label class="pill-btn">Restore<input type="file" accept="application/json,.json" data-act="restore" hidden></label></div></section>`;
+    <div class="row"><button type="button" class="pill-btn" data-act="backup">Back up progress</button><label class="pill-btn">Restore<input type="file" accept="application/json,.json" data-act="restore" hidden></label></div>
+    <button type="button" class="pill-btn wide danger" data-act="clear">Clear history…</button></section>`;
 }
 
 // ---------- actions ----------
@@ -104,6 +105,7 @@ ui.addEventListener('click', async e => {
     case 'sim': await simMany(+b.dataset.n!); break;
     case 'replay': replay(+b.dataset.s!, +b.dataset.id!); break;
     case 'backup': backup(); break;
+    case 'clear': confirmClear(); break;
     case 'reset-stats': { const id = b.dataset.id!; if (id === 'you') save.player.stats = [3, 3, 3, 3, 3, 3]; else delete save.tuning[id]; persist(); render(); break; }
     case 'install': if (installPrompt) { await installPrompt.prompt(); installPrompt = null; render(); } break;
   }
@@ -114,6 +116,29 @@ ui.addEventListener('change', async e => {
   try { save = sanitize(JSON.parse(await inp.files[0].text())); persist(); notice('Progress restored'); render(); }
   catch { notice('That file is not a Marble Racer backup'); }
 });
+
+/** Wipe seasons, races, records and alerts. Your marble and any star tuning stay unless you choose otherwise. */
+function confirmClear() {
+  const races = save.results.length, seasons = save.archive.length + (save.season && save.season.phase !== 'done' ? 1 : 0);
+  const m = html(`<div class="overlay" role="dialog" aria-modal="true" aria-labelledby="clr-t"><div class="ov-card">
+    <h3 id="clr-t" class="num">Clear history?</h3>
+    <p class="sub">This deletes ${races} race${races === 1 ? '' : 's'} across ${seasons} season${seasons === 1 ? '' : 's'}, every record and alert, and the season in progress. It can't be undone, so back up first if you might want it later.</p>
+    <label class="chk"><input type="checkbox" class="also-tuning"> Also reset all marbles' physics stars</label>
+    <p class="sub">Your marble's name and look are kept.</p>
+    <div class="row"><button type="button" class="pill-btn cancel">Cancel</button><button type="button" class="pill-btn danger go-clear">Clear history</button></div>
+  </div></div>`);
+  document.body.appendChild(m);
+  $<HTMLButtonElement>('.cancel', m).focus();
+  const close = () => m.remove();
+  $('.cancel', m).addEventListener('click', close);
+  m.addEventListener('click', e => { if (e.target === m) close(); });
+  $('.go-clear', m).addEventListener('click', () => {
+    save.results = []; save.archive = []; save.notices = []; save.noticeSeq = 0; save.season = null;
+    if ($<HTMLInputElement>('.also-tuning', m).checked) { save.tuning = {}; save.player.stats = [3, 3, 3, 3, 3, 3]; }
+    persist(); close(); notice('History cleared');
+    location.hash = '#season'; render();
+  });
+}
 
 function backup() {
   const a = document.createElement('a');
