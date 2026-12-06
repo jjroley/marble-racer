@@ -218,7 +218,7 @@ export function racePage({ save }: Ctx, season: number, id: number): string {
     ], { rowClass: e => e.m === PLAYER_ID ? 'me' : '' })}
     <p class="sub pad">${r.lc} lead changes · Grid: ${r.marbles.map(m => esc(marbleOf(save, m).name)).join(', ')}</p></section>
     <button type="button" class="cta" data-act="replay" data-s="${season}" data-id="${id}">Watch replay</button>
-    <p class="sub center">Replays are exact: same seed, same physics, same result.</p>`);
+    <p class="sub center">${r.eng ? 'Replays are exact: same seed, same physics, same result.' : 'Recorded before replays were fixed. The replay may play out differently; the official result above stands.'}</p>`);
 }
 
 // ---------- Marble profile ----------

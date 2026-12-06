@@ -27,6 +27,7 @@ export interface RaceResult extends Fixture {
   lc: number;          // lead changes
   ph?: Record<string, StatLine>; // every racer's stars at the time, for exact replays
   pt?: TraitId;        // older races: the player's racing style at the time
+  eng?: number;        // replay engine version; races without it were recorded before replays were fixed
 }
 
 export interface SeasonState {
@@ -65,6 +66,8 @@ export interface SaveData {
 }
 
 export const SCORING = [5, 3, 1, 0, 0];
+/** Bump when a change would make stored races replay differently. */
+export const ENGINE = 3;
 export const FINAL_WINS_NEEDED = 3;
 
 export const defaultSave = (): SaveData => ({

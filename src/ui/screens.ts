@@ -51,10 +51,10 @@ export function garageScreen(look: PlayerMarble, seasonActive: boolean, h: { sav
 
 // ---------- After a race ----------
 export function raceSheet(save: SaveData, fx: Fixture, entries: RaceEntry[], before: Map<string, number>, after: Map<string, number>,
-  mode: 'live' | 'replay', ev: { champion?: string; finalsStarted?: boolean; notices: Notice[]; pbs: { m: string; t: number; prev: number }[] }, h: { next(): void; hub(): void }) {
+  mode: 'live' | 'replay', ev: { champion?: string; finalsStarted?: boolean; notices: Notice[]; pbs: { m: string; t: number; prev: number }[] }, replayNote: string, h: { next(): void; hub(): void }) {
   const w = entries[0].t, s = save.season;
   const me = entries.find(e => e.m === PLAYER_ID);
-  let head = `<p class="lbl">${mode === 'replay' ? 'Replay · ' : ''}${esc(trackById(fx.track).name)} · ${fx.phase === 'final' ? `Championship race ${fx.round}` : `Race ${fx.id} of 90`}</p>`;
+  let head = `<p class="lbl">${mode === 'replay' ? 'Official result · ' : ''}${esc(trackById(fx.track).name)} · ${fx.phase === 'final' ? `Championship race ${fx.round}` : `Race ${fx.id} of 90`}</p>`;
   if (ev.champion) head += `<h2 class="num big-win">${esc(marbleOf(save, ev.champion).name)} wins the title!</h2>`;
   else if (me) head += `<h2 class="num big-win p${Math.min(me.p, 4)}">You finished ${ord(me.p)}</h2>`;
   else head += `<h2 class="num big-win">${esc(marbleOf(save, entries[0].m).name)} wins</h2>`;
@@ -69,7 +69,7 @@ export function raceSheet(save: SaveData, fx: Fixture, entries: RaceEntry[], bef
   const pbs = ev.pbs.length ? `<div class="pbs"><h4>New personal bests</h4><ul>${ev.pbs.map(b => { const m = marbleOf(save, b.m); return `<li class="${b.m === PLAYER_ID ? 'me' : ''}">${dot(m.color)}<span>${esc(m.name)}</span><b>${sec(b.t)}</b><em>−${(b.prev - b.t).toFixed(2)}s</em></li>`; }).join('')}</ul></div>` : '';
   const recs = ev.notices.filter(n => n.kind !== 'pb');
   const recHtml = recs.length ? `<div class="recs-broken"><h4>Records broken</h4><ul>${recs.map(n => `<li><small>${NOTICE_LABEL[n.kind]}</small><b>${esc(n.title)}</b><span>${esc(n.body)}</span></li>`).join('')}</ul></div>` : '';
-  const el = html(`<div class="sheet results">${head}<ol>${rows}</ol>${note}${recHtml}${pbs}
+  const el = html(`<div class="sheet results">${head}${replayNote ? `<p class="sub replay-note">${esc(replayNote)}</p>` : ''}<ol>${rows}</ol>${note}${recHtml}${pbs}
     <div class="row">${mode === 'live' && !ev.champion && s?.phase !== 'done' ? '<button type="button" class="pill-btn watch">Watch</button><button type="button" class="cta next">Next race</button>' : '<button type="button" class="cta next">Continue</button>'}</div>
     <button type="button" class="link hub">${mode === 'live' ? 'Season hub' : 'Back'}</button></div>`);
   el.querySelector('.watch')?.addEventListener('click', () => el.classList.toggle('peek'));

@@ -353,3 +353,4 @@ table.data { border-collapse: collapse; width: max-content; min-width: 100%; fon
 .stars button, .stars i { width: 30px; height: 40px; display: grid; place-items: center; font-size: 22px; font-style: normal; color: rgba(255, 255, 255, .2); padding: 0; }
 .stars .on { color: var(--gold); }
 .stars button:active { transform: scale(.9); }
+.replay-note { margin: -4px 0 8px; padding: 6px 10px; border-radius: 10px; background: rgba(255, 255, 255, .08); color: var(--ink); }

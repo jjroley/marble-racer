@@ -199,15 +199,23 @@ function finishRace(sim: Sim) {
   const { fx, mode, before } = session;
   const entries = sim.results();
   let ev: ApplyOutcome;
+  let shown = entries, note = '';
   if (mode === 'live') { ev = applyResult(save, fx, entries, sim.leadChanges); persist(); }
   else {
-    const idx = save.results.findIndex(r => r === fx);
-    ev = { notices: [], pbs: idx >= 0 ? personalBests(save.results.slice(0, idx), save.results[idx]) : [] };
+    // A replay always reports the official result. Flag it if the replay played out differently.
+    const official = fx as RaceResult, idx = save.results.indexOf(official);
+    const key = (e: { m: string; t: number }[]) => e.map(x => `${x.m}:${x.t}`).join();
+    shown = official.entries;
+    note = key(entries) === key(official.entries)
+      ? 'The replay matched the official result exactly.'
+      : official.eng ? 'This replay did not match the official result. Official result shown.'
+      : 'Recorded before replays were fixed, so this replay played out differently. Official result shown.';
+    ev = { notices: [], pbs: idx >= 0 ? personalBests(save.results.slice(0, idx), official) : [] };
   }
   ui.querySelector('.results')?.remove();
   const n = seasonOf(fx), raced = save.results.find(r => r.season === n && r.id === fx.id && r.phase === fx.phase);
   const after = ranksOf(standingsAt(save, n, fx, raced));
-  ui.appendChild(raceSheet(save, fx, entries, before, after, mode, ev, {
+  ui.appendChild(raceSheet(save, fx, shown, before, after, mode, ev, note, {
     next: watchNext,
     hub: () => { const back = session?.mode === 'replay' ? session.back : '#season'; exitRace(); location.hash = back; render(); },
   }));

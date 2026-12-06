@@ -1,5 +1,5 @@
 import type { Fixture, RaceResult, SaveData, SeasonState, StandingRow } from '../core/save';
-import { FINAL_WINS_NEEDED } from '../core/save';
+import { ENGINE, FINAL_WINS_NEEDED } from '../core/save';
 import type { RaceEntry } from '../game/sim';
 import { TRACKS } from '../game/tracks';
 import { makeRng, newSeed, shuffle } from '../core/rng';
@@ -73,7 +73,7 @@ export interface ApplyOutcome { finalsStarted?: boolean; champion?: string; noti
 
 export function applyResult(save: SaveData, fx: Fixture, entries: RaceEntry[], lc: number): ApplyOutcome {
   const s = save.season!;
-  const res = { ...fx, season: s.n, at: Date.now(), entries, lc, ph: Object.fromEntries(fx.marbles.map(id => [id, statsOf(save, id)])) };
+  const res = { ...fx, season: s.n, at: Date.now(), entries, lc, eng: ENGINE, ph: Object.fromEntries(fx.marbles.map(id => [id, statsOf(save, id)])) };
   const notices = detectRecords(save, save.results, res).map(n => ({ ...n, id: ++save.noticeSeq, read: false }));
   const pbs = personalBests(save.results, res);
   save.notices.push(...notices);
