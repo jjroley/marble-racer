@@ -18,6 +18,8 @@ export interface Marble extends Look {
   hometown: string;
   bio: string;
   stats: StatLine;
+  /** Shared leagues: the player who owns this marble (not set for your own or computer marbles). */
+  owner?: string;
 }
 
 export const PATTERNS: { id: Pattern; label: string }[] = [

@@ -377,3 +377,4 @@ table.data { border-collapse: collapse; width: max-content; min-width: 100%; fon
 .invite { font-size: 30px; letter-spacing: .12em; color: var(--gold); }
 .form-err { margin: 0; background: rgba(232, 52, 78, .9); color: #fff; padding: 10px 12px; border-radius: 12px; font-weight: 600; font-size: 14px; }
 .go:disabled { opacity: .85; }
+.mk .own { flex: none; font-size: 11px; font-weight: 600; color: #0d1420; background: #9fe8ff; border-radius: 999px; padding: 0 6px; line-height: 16px; }

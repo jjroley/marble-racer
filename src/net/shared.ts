@@ -42,7 +42,8 @@ export function buildView(raw: LeagueData, myUid: string, settings: SaveData['se
     const owner = names.get(m.marbleId) ?? 'a former member';
     marbles[m.marbleId] = { id: m.marbleId, name: m.name, color: m.color, accent: m.accent, pattern: m.pattern, stats: cleanStats(m.stats),
       nickname: m.marbleId === PLAYER_ID ? 'Your marble' : `${owner}'s marble`, hometown: m.marbleId === PLAYER_ID ? 'Your garage' : `${owner}'s garage`,
-      bio: m.marbleId === PLAYER_ID ? 'Built, named and painted by you.' : `Built, named and tuned by ${owner}.` };
+      bio: m.marbleId === PLAYER_ID ? 'Built, named and painted by you.' : `Built, named and tuned by ${owner}.`,
+      owner: m.marbleId === PLAYER_ID ? undefined : owner };
   }
   const results = [...data.results].sort((a, b) => a.at - b.at);
   const latest = data.seasons.at(-1);

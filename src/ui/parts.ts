@@ -9,7 +9,7 @@ export const dot = (color: string, cls = 'dot') => `<i class="${cls}" style="--c
 /** A tappable marble name that opens its profile. */
 export function mlink(save: SaveData, id: string, extra = '') {
   const m = marbleOf(save, id);
-  return `<a class="mk${id === PLAYER_ID ? ' me' : ''}" href="#marble-${id}">${dot(m.color)}<span>${esc(m.name)}</span>${extra}</a>`;
+  return `<a class="mk${id === PLAYER_ID ? ' me' : ''}${m.owner ? ' friend' : ''}" href="#marble-${id}">${dot(m.color)}<span>${esc(m.name)}</span>${m.owner ? `<small class="own">${esc(m.owner)}</small>` : ''}${extra}</a>`;
 }
 
 export const ord = (n: number) => n + (['th', 'st', 'nd', 'rd'][(n % 100 > 10 && n % 100 < 14) ? 0 : n % 10] ?? 'th');

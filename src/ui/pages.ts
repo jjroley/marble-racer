@@ -27,6 +27,10 @@ function seasonTable(save: SaveData, n: number) {
   return archived ? archived.standings : standings(seasonResults(save, n, 'regular'), idsOf(save));
 }
 
+/** Shared leagues: the player-owned marbles in the field for the season about to start. */
+const humansIn = (save: SaveData) => idsOf(save).filter(id => id === PLAYER_ID || save.league?.marbles[id]?.owner);
+const playersIn = (save: SaveData) => humansIn(save).map(id => { const m = marbleOf(save, id); return esc(id === PLAYER_ID ? `${m.name} (you)` : `${m.name} (${m.owner})`); }).join(', ');
+
 // ---------- Season hub ----------
 export function hubPage({ save }: Ctx): string {
   const s = save.season, me = marbleOf(save, PLAYER_ID);
@@ -35,7 +39,8 @@ export function hubPage({ save }: Ctx): string {
     return page('season', `<h1 class="num title">Marble<br>League</h1>
       ${card('', `<p class="intro">25 marbles. 3 tracks. Every marble meets every other marble once on each track, five at a time. That is 90 races a season, scored 5–3–1 for the top three.</p>
       <p class="intro">The top 5 go to the championship, where the first to win 3 races takes the title. You build one marble and watch every race.</p>
-      <button type="button" class="cta" data-act="new-season">Start Season 1</button>`)}
+      ${save.league ? `<p class="intro">Racing this season: ${playersIn(save)}. Anyone who joins after you start races from the next season, so wait until everyone is in.</p>` : ''}
+      <button type="button" class="cta" data-act="new-season">Start Season 1${save.league ? ` · ${humansIn(save).length} player${humansIn(save).length === 1 ? '' : 's'}` : ''}</button>`)}
       ${meCard('<p class="sub">Tap to see your marble</p>')}
       <a class="pill-btn wide" href="#garage">Customize your marble</a>`);
   }
@@ -52,6 +57,7 @@ export function hubPage({ save }: Ctx): string {
     const c = marbleOf(save, s.champion);
     body += card('', `<div class="champ">${pv(s.champion, 120)}<p class="lbl">Season ${s.n} champion</p><h2 class="num">${esc(c.name)}</h2><p class="sub">${esc(c.nickname)}</p>
       <ol class="final-line">${[...s.finalists].sort((a, b) => (s.finalWins[b] ?? 0) - (s.finalWins[a] ?? 0)).map(id => `<li>${mlink(save, id)} ${pips(s.finalWins[id] ?? 0, FINAL_WINS_NEEDED)}</li>`).join('')}</ol>
+      ${save.league ? `<p class="sub">Racing next season: ${playersIn(save)}.</p>` : ''}
       <button type="button" class="cta" data-act="new-season">Start Season ${s.n + 1}</button>
       <a class="link" href="#standings-${s.n}">Final regular-season standings</a></div>`, 'gold');
   } else if (fx) {
