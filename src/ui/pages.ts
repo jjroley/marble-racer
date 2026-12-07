@@ -2,7 +2,7 @@ import type { RaceResult, SaveData, StandingRow } from '../core/save';
 import { FINAL_WINS_NEEDED, SCORING } from '../core/save';
 import { NEUTRAL } from '../core/types';
 import { TRACKS, trackById } from '../game/tracks';
-import { ALL_IDS, nextFixture, nextRaceFor, progressLabel, seasonResults, standingsAt } from '../league/league';
+import { idsOf, nextFixture, nextRaceFor, progressLabel, seasonResults, standingsAt } from '../league/league';
 import { PLAYER_ID } from '../league/roster';
 import { marbleOf } from '../league/runner';
 import { aggregate, form, headToHead, pct, raceRecords, standings, trackRecords, type Agg } from '../league/stats';
@@ -24,7 +24,7 @@ const rankMap = (rows: StandingRow[]) => new Map(rows.map((r, i) => [r.id, i + 1
 
 function seasonTable(save: SaveData, n: number) {
   const archived = save.archive.find(a => a.n === n);
-  return archived ? archived.standings : standings(seasonResults(save, n, 'regular'), ALL_IDS);
+  return archived ? archived.standings : standings(seasonResults(save, n, 'regular'), idsOf(save));
 }
 
 // ---------- Season hub ----------
@@ -40,7 +40,7 @@ export function hubPage({ save }: Ctx): string {
       <a class="pill-btn wide" href="#garage">Customize your marble</a>`);
   }
   const reg = seasonResults(save, s.n, 'regular');
-  const st = standings(reg, ALL_IDS), rank = rankMap(st), row = new Map(st.map(r => [r.id, r]));
+  const st = standings(reg, idsOf(save)), rank = rankMap(st), row = new Map(st.map(r => [r.id, r]));
   const done = s.phase === 'regular' ? s.next : s.fixtures.length;
   const total = s.fixtures.length;
   let body = `<header class="hub-head"><p class="lbl">${esc(progressLabel(save))}</p><h1 class="num title sm">Season ${s.n}</h1>
@@ -79,8 +79,9 @@ export function hubPage({ save }: Ctx): string {
     body += card('Championship · first to 3 wins', `<ol class="final-line">${[...s.finalists].sort((a, b) => (s.finalWins[b] ?? 0) - (s.finalWins[a] ?? 0) || (rank.get(a)! - rank.get(b)!)).map(id => `<li>${mlink(save, id, ` <small>${ord(rank.get(id)!)} in season</small>`)} ${pips(s.finalWins[id] ?? 0, FINAL_WINS_NEEDED)}</li>`).join('')}</ol>`);
   }
 
-  const myRow = row.get(PLAYER_ID)!, myNext = nextRaceFor(save, PLAYER_ID);
-  body += meCard(`<p class="sub">${ord(rank.get(PLAYER_ID)!)} · ${myRow.pts} pts · ${myRow.w}W ${myRow.p2}×2nd ${myRow.p3}×3rd</p>
+  const myRow = row.get(PLAYER_ID), myNext = nextRaceFor(save, PLAYER_ID);
+  if (!myRow) body += meCard('<p class="sub">Joined mid-season. Your marble races from next season.</p>');
+  else body += meCard(`<p class="sub">${ord(rank.get(PLAYER_ID)!)} · ${myRow.pts} pts · ${myRow.w}W ${myRow.p2}×2nd ${myRow.p3}×3rd</p>
     <p class="sub">${s.phase === 'regular' ? (myNext === s.next ? 'Racing next' : myNext > 0 ? `Next race in ${myNext - s.next} · Race ${myNext + 1}` : 'Regular season races finished') : s.finalists.includes(PLAYER_ID) ? 'In the championship' : 'Did not make the championship'}</p>`);
 
   const last = save.results.at(-1);
@@ -165,7 +166,7 @@ export function statsPage({ save, ui }: Ctx): string {
     ${leaderList(save, 'Longest podium streak', aggs, a => a.podiumStreak, v => String(v))}
     ${leaderList(save, 'Biggest comeback', aggs, a => a.bestGain, v => `+${v} places`)}
     ${leaderList(save, 'Most last places', aggs, a => a.p5, v => String(v))}
-    ${ui.scope === 'all' ? leaderList(save, 'Titles', ALL_IDS.map(id => ({ ...(aggregate(R).get(id) ?? { id }), id, races: 1 } as Agg)), a => save.archive.filter(x => x.champion === a.id).length, v => String(v)) + leaderList(save, 'Championship appearances', ALL_IDS.map(id => ({ id, races: 1 } as Agg)), a => save.archive.filter(x => x.finalists.includes(a.id)).length, v => String(v)) : ''}
+    ${ui.scope === 'all' ? leaderList(save, 'Titles', idsOf(save).map(id => ({ ...(aggregate(R).get(id) ?? { id }), id, races: 1 } as Agg)), a => save.archive.filter(x => x.champion === a.id).length, v => String(v)) + leaderList(save, 'Championship appearances', idsOf(save).map(id => ({ id, races: 1 } as Agg)), a => save.archive.filter(x => x.finalists.includes(a.id)).length, v => String(v)) : ''}
   </div>`;
 
   const rr = raceRecords(R);
@@ -230,16 +231,18 @@ export function profilePage({ save, ui }: Ctx, id: string): string {
     <p class="sub"><span class="trait">${starTotal(m.stats)} stars</span> physics rating</p>${m.hometown ? `<p class="sub">From ${esc(m.hometown)}</p>` : ''}</div></section>
     <p class="bio">${esc(m.bio)}</p>${id === PLAYER_ID ? '<a class="pill-btn wide" href="#garage">Customize your marble</a>' : ''}`;
   body += `<section class="card"><h3>Physics</h3><p class="sub">Each star is a very small change. Tap to tune. Changes apply from the next race; past races keep the settings they ran with.</p>
-    ${statStars(m.stats, true, id)}
-    ${id !== PLAYER_ID && save.tuning[id] ? `<button type="button" class="link" data-act="reset-stats" data-id="${id}">Reset to ${esc(m.name)}’s defaults</button>` : ''}
+    ${statStars(m.stats, !save.league || id === PLAYER_ID, !save.league || id === PLAYER_ID ? id : '')}
+    ${save.league && id !== PLAYER_ID ? `<p class="sub">Only ${esc(m.name)}'s owner can tune it.</p>` : ''}
+    ${!save.league && id !== PLAYER_ID && save.tuning[id] ? `<button type="button" class="link" data-act="reset-stats" data-id="${id}">Reset to ${esc(m.name)}’s defaults</button>` : ''}
     ${id === PLAYER_ID && m.stats.join() !== NEUTRAL.join() ? `<button type="button" class="link" data-act="reset-stats" data-id="${id}">Reset to 3 stars each</button>` : ''}</section>`;
 
   if (save.season) {
-    const st = standings(seasonResults(save, n, 'regular'), ALL_IDS), i = st.findIndex(r => r.id === id), r = st[i];
+    const st = standings(seasonResults(save, n, 'regular'), idsOf(save)), i = st.findIndex(r => r.id === id), r = st[i] ?? { pts: 0, w: 0, p2: 0, p3: 0 };
+    if (i < 0) body += card(`Season ${n}`, '<p class="sub">Not in this season. Races from next season.</p>'); else {
     const nx = nextRaceFor(save, id), s = save.season;
     const status = s.phase === 'regular' ? (nx >= 0 ? (nx === s.next ? 'Racing next' : `Next race in ${nx - s.next} · Race ${nx + 1} on ${esc(trackById(s.fixtures[nx].track).name)}`) : 'Regular season races finished')
       : s.finalists.includes(id) ? `Championship: ${s.finalWins[id] ?? 0} of ${FINAL_WINS_NEEDED} wins${s.champion === id ? ' · Champion' : ''}` : 'Missed the championship';
-    body += card(`Season ${n}`, `<div class="kpis"><div><b class="num">${ord(i + 1)}</b><span>Place</span></div><div><b class="num">${r.pts}</b><span>Points</span></div><div><b class="num">${r.w}-${r.p2}-${r.p3}</b><span>1st-2nd-3rd</span></div></div><p class="sub">${status}</p>`);
+    body += card(`Season ${n}`, `<div class="kpis"><div><b class="num">${ord(i + 1)}</b><span>Place</span></div><div><b class="num">${r.pts}</b><span>Points</span></div><div><b class="num">${r.w}-${r.p2}-${r.p3}</b><span>1st-2nd-3rd</span></div></div><p class="sub">${status}</p>`); }
   }
   if (!a) return page('', body + card('', '<p class="empty">No races yet.</p>'));
 

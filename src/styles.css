@@ -360,3 +360,20 @@ table.data { border-collapse: collapse; width: max-content; min-width: 100%; fon
 .chk input { width: 20px; height: 20px; accent-color: var(--accent); }
 .ov-card .row { margin-top: 12px; }
 .ov-card .row .pill-btn { margin-top: 0; }
+
+/* leagues */
+.league-bar { display: flex; align-items: center; gap: 10px; text-decoration: none; background: rgba(13, 20, 32, .78); border-radius: 14px; padding: 8px 12px; min-height: 52px; }
+.league-bar span:first-child { display: flex; flex-direction: column; } .league-bar small { font-size: 11px; color: var(--mute); }
+.league-bar b { font-size: 16px; } .league-bar em { margin-left: auto; font-style: normal; font-size: 12px; color: var(--gold); text-align: right; }
+.league-bar .chev { color: var(--mute); font-size: 22px; }
+.lg-card { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.lg-card h3 { margin: 0; } .lg-card.on { box-shadow: 0 0 0 2px var(--gold); }
+.badge-on { background: var(--gold); color: #0d1420; border-radius: 999px; padding: 4px 12px; font-size: 12px; font-weight: 800; }
+.lg-form { display: flex; flex-direction: column; gap: 10px; }
+.field-in { display: flex; flex-direction: column; gap: 4px; } .field-in span { font-size: 12px; color: var(--mute); font-weight: 600; }
+.field-in input { height: 46px; border-radius: 12px; border: 1px solid var(--line); background: rgba(255, 255, 255, .08); padding: 0 12px; font-size: 17px; }
+.code-in { text-transform: uppercase; letter-spacing: .15em; font-weight: 800; }
+.code-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 6px 0 10px; }
+.invite { font-size: 30px; letter-spacing: .12em; color: var(--gold); }
+.form-err { margin: 0; background: rgba(232, 52, 78, .9); color: #fff; padding: 10px 12px; border-radius: 12px; font-weight: 600; font-size: 14px; }
+.go:disabled { opacity: .85; }

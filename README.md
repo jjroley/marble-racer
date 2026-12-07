@@ -12,6 +12,20 @@ A mobile-first marble racing league. You build and name one marble; 24 rivals wi
 
 Runs in the browser and installs to your phone's home screen as an app (PWA). Works offline after the first visit, and progress is saved on the device.
 
+## Shared leagues
+
+Friends join a league with a 6-letter invite code (guest sign-in, Supabase backend; see `supabase/`).
+Each member builds and tunes one marble; computer marbles fill the field to 25. Members who join
+mid-season race from the next season.
+
+Live races: tapping Start asks the server to record a start time (first tap wins) and broadcasts it
+to everyone on that race's screen. Each phone syncs its clock with the server, runs the physics up to
+the server's "now" (`Sim.advanceTo`) and then stays in step with it, so a phone that opens the race
+late or comes back from the background lands on exactly the same frame as everyone else. Results,
+seasons and starts are append-only rows; standings, finals and champions are derived from them
+(`src/league/derive.ts`). Add `?mockserver` to the URL to use an in-browser stand-in backend shared
+by tabs, for testing without Supabase.
+
 ## Stack
 
 | Part | Choice | Why |
@@ -68,6 +82,8 @@ npm run test:tracks -- 3  3 headless races per track, plus a layout overlap chec
 npm run test:season       full season + championship, schedule checks, sample stats
 npm run test:stats -- 60  how much stars matter, over 60 races
 npm run test:determinism  watched, skipped, simulated and replayed races must match
+npm run test:livesync     phones joining late or backgrounded stay frame-identical
+npm run test:derive       a season rebuilt from results alone plays out correctly
 ```
 
 Add `?debug` to the URL to expose `window.__mr` (fast-forward a race, inspect state).

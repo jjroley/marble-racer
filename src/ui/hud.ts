@@ -4,6 +4,13 @@ import { $, esc, fmtTime, html, ordinal } from './dom';
 
 /** In-race overlay: clock, standings, countdown, toasts, camera controls. */
 export class Hud {
+  /** Show a message in place of the Start button ("Starting…", "Catching up…"), or put Start back. */
+  status(text: string | null) {
+    const go = $<HTMLButtonElement>('.go', this.root);
+    if (text === null) { go.disabled = false; go.textContent = 'Start race'; return; }
+    go.hidden = false; go.disabled = true; go.textContent = text;
+  }
+  hideGo() { $('.go', this.root).hidden = true; }
   skipping(on: boolean) { const b = $<HTMLButtonElement>('.skip-btn', this.root); b.disabled = on; b.textContent = on ? 'Skipping…' : 'Skip'; }
   readonly root: HTMLElement;
   private sim!: Sim;
@@ -11,6 +18,8 @@ export class Hud {
   private toastT = 0;
   onMenu = () => {};
   onSkip = () => {};
+  /** What Start does. Shared leagues ask the server first. */
+  onGo = () => this.sim.start();
   onViewChange = (_v: CamView) => {};
   /** Season standing and track times for a marble, shown while its camera is open. */
   cardFor: (id: string) => { season: string; track: string } | null = () => null;
@@ -45,7 +54,7 @@ export class Hud {
     $('.rows', this.root).addEventListener('click', e => {
       const li = (e.target as HTMLElement).closest('li'); if (li) this.follow(+li.dataset.i!);
     });
-    $('.go', this.root).addEventListener('click', () => this.sim.start());
+    $('.go', this.root).addEventListener('click', () => this.onGo());
   }
 
   setView(v: CamView) {
@@ -76,7 +85,7 @@ export class Hud {
     $('.cams', this.root).innerHTML = `<button type="button" data-cam="leader"><svg viewBox="0 0 24 24" fill="none" stroke="#ffd23f" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/></svg>Leader</button>` +
       order.map(r => `<button type="button" data-cam="${r.i}" class="${r.isPlayer ? 'me' : ''}"><i style="--c:${r.color}"></i>${esc(r.name)}${r.isPlayer && r.name.toLowerCase() !== 'you' ? '<small>you</small>' : ''}</button>`).join('');
     const go = $('.go', this.root), count = $('.count', this.root);
-    go.hidden = false; count.hidden = true;
+    go.hidden = false; count.hidden = true; this.status(null); this.onGo = () => sim.start();
     $('.toast', this.root).classList.remove('show');
     sim.on('count', label => {
       go.hidden = true; count.hidden = false; count.textContent = label;

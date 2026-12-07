@@ -9,6 +9,8 @@ import { standings } from './stats';
 import { detectRecords, personalBests, type Notice } from './records';
 
 export const ALL_IDS = [PLAYER_ID, ...ROSTER.map(m => m.id)];
+/** The 25 marbles in play: the solo roster, or a shared league's members plus computer marbles. */
+export const idsOf = (save: SaveData) => save.league?.ids ?? ALL_IDS;
 export const RACES_PER_ROUND = 30, ROUNDS = 3;
 
 /**
@@ -35,7 +37,7 @@ export function newSeason(save: SaveData): SeasonState {
   const n = (save.archive.at(-1)?.n ?? save.season?.n ?? 0) + 1;
   const rng = makeRng(newSeed());
   const trackOrder = shuffle(TRACKS.map(t => t.id), rng);
-  const classes = affineRound(shuffle(ALL_IDS, rng)); // 6 parallel classes x 5 groups
+  const classes = affineRound(shuffle(idsOf(save), rng)); // 6 parallel classes x 5 groups
   const fixtures: Fixture[] = [];
   let lastTrack = '';
   for (let r = 0; r < ROUNDS; r++) {
@@ -134,6 +136,6 @@ export function matchdayBase(save: SaveData, season: number, fx: Pick<Fixture, '
 /** Standings at the start of the matchday, optionally with one race added on top. */
 export function standingsAt(save: SaveData, season: number, fx: Pick<Fixture, 'phase' | 'round' | 'day'>, plus?: RaceResult): StandingRow[] {
   const base = matchdayBase(save, season, fx);
-  return standings(plus && plus.phase === 'regular' ? [...base, plus] : base, ALL_IDS);
+  return standings(plus && plus.phase === 'regular' ? [...base, plus] : base, idsOf(save));
 }
 export const ranksOf = (rows: StandingRow[]) => new Map(rows.map((r, i) => [r.id, i + 1]));

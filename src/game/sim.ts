@@ -265,6 +265,17 @@ export class Sim {
     if (n === 12) this.acc = 0;
   }
 
+  /**
+   * Shared-clock mode: run the race forward until `seconds` have passed since Start (countdown
+   * included). A phone that opens the race late calls this with the time elapsed on the server's
+   * clock and lands on exactly the same frame as everyone else. Returns the number of steps run.
+   */
+  advanceTo(seconds: number, maxSteps = Infinity): number {
+    let n = 0;
+    while (this.state !== 'ready' && this.state !== 'done' && this.t + DT / 2 < seconds && n < maxSteps) { this.step(); n++; }
+    return n;
+  }
+
   /** Run instantly (used by tests and future replays). */
   fastForward(seconds: number) {
     if (this.state === 'ready') return;

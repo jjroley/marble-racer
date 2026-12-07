@@ -11,12 +11,15 @@
     "test:tracks": "tsx scripts/tracktest.ts",
     "test:season": "tsx scripts/seasontest.ts",
     "test:stats": "tsx scripts/statbalance.ts",
-    "test:determinism": "tsx scripts/determinism.ts"
+    "test:determinism": "tsx scripts/determinism.ts",
+    "test:livesync": "tsx scripts/livesync.ts",
+    "test:derive": "tsx scripts/derivetest.ts"
   },
   "dependencies": {
     "@dimforge/rapier3d-deterministic-compat": "^0.21.0",
     "@fontsource/bungee": "^5.3.1",
     "@fontsource/rubik": "^5.3.1",
+    "@supabase/supabase-js": "^2.120.0",
     "three": "^0.187.0"
   },
   "devDependencies": {

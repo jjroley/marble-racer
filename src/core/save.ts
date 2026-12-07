@@ -1,4 +1,4 @@
-import type { Look, Pattern, StatLine, TraitId } from './types';
+import type { Look, Marble, Pattern, StatLine, TraitId } from './types';
 import { cleanStats, STARS_FROM_TRAIT } from './types';
 import type { RaceEntry } from '../game/sim';
 import { DEFAULT_LOOK } from '../game/marbles';
@@ -63,6 +63,8 @@ export interface SaveData {
   /** Star stats the user has set for rival marbles (the player's own live on `player`). */
   tuning: Record<string, StatLine>;
   settings: { view: 'chase' | 'top' };
+  /** Shared leagues only (never stored locally): the league's 25 marbles, with yours as 'you'. */
+  league?: { ids: string[]; marbles: Record<string, Marble> };
 }
 
 export const SCORING = [5, 3, 1, 0, 0];

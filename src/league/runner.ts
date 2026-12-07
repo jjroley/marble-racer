@@ -6,11 +6,15 @@ import { LEGACY_TRAIT, PLAYER_ID, ROSTER } from './roster';
 
 /** Current star stats for a marble: the player's own, a user-tuned rival, or the rival's defaults. */
 export function statsOf(save: SaveData, id: string): StatLine {
+  const shared = save.league?.marbles[id];
+  if (shared) return cleanStats(shared.stats);
   if (id === PLAYER_ID) return cleanStats(save.player.stats);
   return cleanStats(save.tuning[id] ?? ROSTER.find(m => m.id === id)?.stats);
 }
 
 export function marbleOf(save: SaveData, id: string): Marble {
+  const shared = save.league?.marbles[id];
+  if (shared) return { ...shared, stats: cleanStats(shared.stats) };
   if (id === PLAYER_ID) return { ...save.player, id, nickname: 'Your marble', hometown: 'Your garage', bio: 'Built, named and painted by you.', stats: statsOf(save, id) };
   const m = ROSTER.find(x => x.id === id);
   if (!m) return { id, name: id, nickname: '', hometown: '', bio: '', color: '#888888', accent: '#ffffff', pattern: 'swirl', stats: statsOf(save, id) };
