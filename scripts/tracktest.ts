@@ -27,7 +27,7 @@ for (const spec of TRACKS.filter(t => !only || t.id === only)) {
     sim.start(); sim.fastForward(260);
     const res = sim.results().map(e => `${e.m}:${e.t.toFixed(1)}`).join(' ');
     const stuck = sim.racers.filter(r => !r.fin).map(r => `${r.name}@${r.s.toFixed(1)}`).join(' ');
-    console.log(`  seed ${500 + k} ${sim.state} ${(performance.now() - t0).toFixed(0)}ms | ${res}${stuck ? ' | STUCK ' + stuck : ''} | leads=${sim.leadChanges} respawn=${sim.stats.respawns} unjam=${sim.stats.unjams}`);
+    console.log(`  seed ${500 + k} ${sim.state} unstick=${sim.stats.unsticks} ${(performance.now() - t0).toFixed(0)}ms | ${res}${stuck ? ' | STUCK ' + stuck : ''} | leads=${sim.leadChanges} respawn=${sim.stats.respawns} unjam=${sim.stats.unjams}`);
     if (sim.state !== 'done' || sim.raceT > 200) failed++;
     sim.free();
   }

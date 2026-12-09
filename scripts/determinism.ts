@@ -11,6 +11,7 @@ const key = (e: { m: string; t: number }[]) => e.map(x => `${x.m}:${x.t}`).join(
 let bad = 0;
 for (let k = 0; k < 4; k++) {
   const fx = nextFixture(save)!;
+  if (k < 2) fx.track = ['hammer-falls', 'clockwork-canyon'][k]; // cover the moving hammers and turntables too
   // 1. watched: idle frames before Start, then uneven frame times
   const w = makeSim(save, fx);
   for (let i = 0; i < 37 + k * 50; i++) w.update(1 / 60);

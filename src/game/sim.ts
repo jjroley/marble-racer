@@ -19,6 +19,8 @@ export interface RacerDef extends Look { id: string; nickname: string; isPlayer:
 export interface Racer extends RacerDef {
   i: number; body: RAPIER.RigidBody;
   idx: number; s: number; fin: boolean; place: number; time: number; still: number;
+  /** Furthest point reached and when, for the no-progress safety net. */
+  best: number; bestAt: number;
   leadTime: number; midRank: number; topSpeed: number;
 }
 /** What a finished race reports, one entry per marble in finishing order. */
@@ -33,7 +35,9 @@ export type Prop =
   | { kind: 'divider'; pos: Vector3; quat: Quaternion; size: Vector3 }
   | { kind: 'spinner'; body: RAPIER.RigidBody; rad: number }
   | { kind: 'bar'; body: RAPIER.RigidBody; half: Vector3; style: 'gate' | 'slider' | 'start' }
-  | { kind: 'boost'; s: number; len: number; l: number; w: number };
+  | { kind: 'boost'; s: number; len: number; l: number; w: number }
+  | { kind: 'hammer'; body: RAPIER.RigidBody; len: number; w: number; head: Vector3[]; frame: { pivot: Vector3; quat: Quaternion; span: number } }
+  | { kind: 'maze'; body: RAPIER.RigidBody; rad: number; walls: { x: number; z: number; yaw: number; len: number }[] };
 type BumperProp = Extract<Prop, { kind: 'bumper' }>;
 
 type Pose = { p: Vector3; q: Quaternion };
@@ -54,7 +58,7 @@ export class Sim {
   t = 0; raceT = 0;
   order: Racer[] = [];
   ranking: Racer[] = [];
-  readonly stats = { respawns: 0, unjams: 0 };
+  readonly stats = { respawns: 0, unjams: 0, unsticks: 0 };
   leadChanges = 0;
   private lastLeader: Racer | null = null;
   private midTaken = false;
@@ -210,6 +214,62 @@ export class Sim {
         this.boosts.push({ s0: m + o.at, s1: m + o.at + o.len, l0: o.l - o.w / 2 - R * 0.5, l1: o.l + o.w / 2 + R * 0.5 });
         this.props.push({ kind: 'boost', s: m + o.at, len: o.len, l: o.l, w: o.w });
         break;
+      case 'hammer': {
+        // pivot sits high above the track; the arm swings in the plane of the track (about its side axis)
+        const P0 = T.at(m + o.at), f = frameOf(P0.fwd), base = qOf(f), headH = 0.25;
+        const pivot = P0.p.clone().addScaledVector(P0.right, o.l).addScaledVector(f.Y, o.len + headH + 0.06);
+        const sideAxis = new Vector3(1, 0, 0), swing = new Quaternion();
+        const body = this.kinematic(t => ({ p: pivot, q: base.clone().multiply(swing.setFromAxisAngle(sideAxis, o.amp * Math.sin(t * Math.PI * 2 / o.period + o.phase))) }));
+        // wedge head: a diamond in profile, sharp edges pointing up and down the track
+        const hw = o.w / 2, head = [[0, -o.len + headH], [0.45, -o.len], [0, -o.len - headH], [-0.45, -o.len]].flatMap(([z, y]) => [new Vector3(-hw, y, z), new Vector3(hw, y, z)]);
+        const hull = RAPIER.ColliderDesc.convexHull(new Float32Array(head.flatMap(v => [v.x, v.y, v.z])));
+        if (hull) world.createCollider(hull.setFriction(0).setFrictionCombineRule(Min).setRestitution(0.45), body);
+        world.createCollider(RAPIER.ColliderDesc.cuboid(0.05, o.len / 2 - headH / 2, 0.05).setTranslation(0, -o.len / 2 + headH / 2, 0).setFriction(0).setFrictionCombineRule(Min).setRestitution(0.5), body);
+        this.props.push({ kind: 'hammer', body, len: o.len, w: o.w, head, frame: { pivot, quat: base, span: P0.w / 2 + WT } });
+        break;
+      }
+      case 'maze': {
+        // a turntable that fills the track; walls ride on it and carve the disc into rotating chambers
+        const P0 = T.at(m + o.at), f = frameOf(P0.fwd), base = qOf(f), up = new Vector3(0, 1, 0), spin = new Quaternion();
+        const c = P0.p.clone().addScaledVector(f.Y, -0.04);
+        const body = this.kinematic(t => ({ p: c, q: base.clone().multiply(spin.setFromAxisAngle(up, o.phase + o.speed * t)) }));
+        world.createCollider(RAPIER.ColliderDesc.cylinder(0.05, o.rad).setFriction(0.7).setRestitution(0.1).setRestitutionCombineRule(Min), body);
+        const walls: { x: number; z: number; yaw: number; len: number }[] = [];
+        const ring = (r: number, gaps: number, gapW: number, off: number) => {
+          const seg = (Math.PI * 2) / gaps;
+          for (let g = 0; g < gaps; g++) {
+            const a0 = off + g * seg + gapW / 2, a1 = off + (g + 1) * seg - gapW / 2, n = Math.max(2, Math.ceil((a1 - a0) * r / 0.55));
+            for (let k = 0; k < n; k++) {
+              const a = a0 + (k + 0.5) * (a1 - a0) / n, len = 2 * r * Math.sin((a1 - a0) / n / 2) + 0.04;
+              walls.push({ x: r * Math.cos(a), z: r * Math.sin(a), yaw: -a + Math.PI / 2, len });
+            }
+          }
+        };
+        const spoke = (r0: number, r1: number, a: number) => walls.push({ x: (r0 + r1) / 2 * Math.cos(a), z: (r0 + r1) / 2 * Math.sin(a), yaw: -a, len: r1 - r0 });
+        const R3 = o.rad - 0.2, R2 = R3 - 1.05, R1 = R2 - 1.0;
+        ring(R3, 4, 0.8, 0); ring(R2, 3, 0.9, 0.6); ring(R1, 2, 1.0, 1.3);
+        for (let k = 0; k < 4; k++) spoke(R2 + 0.08, R3 - 0.08, Math.PI / 4 + k * Math.PI / 2);
+        for (let k = 0; k < 3; k++) spoke(R1 + 0.08, R2 - 0.08, 0.2 + k * Math.PI * 2 / 3);
+        for (const w of walls) {
+          const q = new Quaternion().setFromAxisAngle(up, w.yaw);
+          world.createCollider(RAPIER.ColliderDesc.cuboid(w.len / 2, 0.24, 0.06).setTranslation(w.x, 0.05 + 0.24, w.z).setRotation(q)
+            .setFriction(0).setFrictionCombineRule(Min).setRestitution(0.4), body);
+        }
+        world.createCollider(RAPIER.ColliderDesc.cylinder(0.25, 0.35).setTranslation(0, 0.3, 0).setFriction(0).setFrictionCombineRule(Min).setRestitution(0.6), body);
+        this.props.push({ kind: 'maze', body, rad: o.rad, walls });
+        // fill the four corners between the round disc and the straight walls so nothing can wedge there
+        const hw = P0.w / 2 + 0.02, at = (u: number, v: number) => c.clone().addScaledVector(f.Z, u).addScaledVector(f.X, v).addScaledVector(f.Y, 0.04 - 0.1);
+        // the last slice of each corner becomes a long diagonal guide, so nothing faces straight into the flow
+        const rr = o.rad + 0.03, angs = [0, 18, 36, 54, 72].map(d => d * Math.PI / 180), far = rr + 2.5;
+        for (const su of [-1, 1]) for (const sv of [-1, 1]) for (let k = 0; k < angs.length - 1; k++) {
+          const p0 = [su * rr * Math.sin(angs[k]), sv * rr * Math.cos(angs[k])], p1 = [su * rr * Math.sin(angs[k + 1]), sv * rr * Math.cos(angs[k + 1])];
+          const up = f.Y.clone().multiplyScalar(0.62), A = at(p0[0], p0[1]), B = at(p1[0], p1[1]), Aw = at(p0[0], sv * hw);
+          const Bw = k === angs.length - 2 ? at(su * far, sv * hw) : at(p1[0], sv * hw);
+          this.prism([A, B, Bw], up, '#8a6a1a');
+          if (Aw.distanceTo(A) > 0.02) this.prism([A, Bw, Aw], up, '#8a6a1a');
+        }
+        break;
+      }
       case 'divider': {
         const A = T.at(m + o.from).p, B = T.at(m + o.to).p, d = B.clone().sub(A), f = frameOf(d);
         const c = A.clone().add(B).multiplyScalar(0.5).addScaledVector(f.Y, WH / 2 - 0.05);
@@ -243,7 +303,7 @@ export class Sim {
       if ('density' in ph) desc.setDensity(ph.density);
       else desc.setMassProperties(ph.mass, { x: 0, y: 0, z: 0 }, { x: ph.inertia, y: ph.inertia, z: ph.inertia }, { x: 0, y: 0, z: 0, w: 1 });
       const col = this.world.createCollider(desc, body);
-      const r: Racer = { ...d, i, body, idx: 2, s: 0.9, fin: false, place: 0, time: 0, still: 0, leadTime: 0, midRank: 0, topSpeed: 0 };
+      const r: Racer = { ...d, i, body, idx: 2, s: 0.9, fin: false, place: 0, time: 0, still: 0, best: 0.9, bestAt: 0, leadTime: 0, midRank: 0, topSpeed: 0 };
       this.racers.push(r); this.racerByCollider.set(col.handle, r);
     });
     this.ranking = [...this.racers];
@@ -345,6 +405,10 @@ export class Sim {
           r.still = 0; this.stats.unjams++;
         }
       } else r.still = 0;
+      // Moving but going nowhere (riding the maze, batted back by a hammer over and over): after
+      // 9 s without new ground, set the marble down 3 m further on. Deterministic like everything else.
+      if (r.s > r.best + 0.5) { r.best = r.s; r.bestAt = this.raceT; }
+      else if (this.raceT - r.bestAt > 9) { this.respawn(r, Math.min(this.slotStart - 0.5, r.best + 3)); r.best = r.s; r.bestAt = this.raceT; this.stats.unsticks++; return; }
       if (r.s > this.slotStart + 0.3) {
         r.fin = true; r.time = this.raceT; this.order.push(r); r.place = this.order.length;
         this.emit('finish', r);

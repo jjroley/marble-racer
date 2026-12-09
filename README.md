@@ -4,9 +4,10 @@ A mobile-first marble racing league. You build and name one marble; 24 rivals wi
 
 ## How a season works
 
+- **Tracks:** five tracks — Sunset Speedway, Glacier Pass, Jungle Run, and the two long ones, Hammer Falls and Clockwork Canyon, with swinging wedge-head hammers and rotating maze turntables. Each season uses 3 of them, rotating so every track sits out in turn.
 - **Schedule:** 90 races in 18 matchdays of 5. The 25 marbles are the points of the affine plane over Z5: its 30 lines are the groups of five, and its 6 parallel classes are the matchdays, so every marble races once per matchday and every pair meets once per round. Each matchday is on one track, the track changes every matchday, and each group's three meetings land on three different tracks, so every pair meets once on each track.
 - **Scoring:** 5 / 3 / 1 / 0 / 0. Ties break on wins, 2nds, 3rds, then average finish.
-- **Championship:** the top 5 race until one marble has 3 wins, cycling through the tracks.
+- **Championship:** the top 5 race until one marble has 3 wins, cycling through that season's 3 tracks.
 - **Physics stars:** every marble has six stats rated 1-5 stars (Weight, Bounce, Grip, Aero, Spin, Core), each a very small change to mass, restitution, friction, linear damping, angular damping and moment of inertia. The user can tune any marble. More stars is not simply better (`npm run test:stats`).
 - **Determinism and replays:** physics only runs after Start, in fixed 1/120 s steps on Rapier's cross-platform deterministic build. Every race stores its seed and each racer's stars, so watching, skipping, simulating and replaying a race all give the identical result (`npm run test:determinism`). Races from before star stats replay with the racing styles they ran with.
 
@@ -71,7 +72,7 @@ The simulation (`sim.ts`) knows nothing about rendering, so races can run headle
 
 ## Adding a track
 
-Tracks live in `src/game/tracks.ts` as data: a theme (colours), a list of sections (`st(len, width, slope)`, `ar(degrees, radius, slope)`, `mk('name')`) and obstacles placed relative to named marks. Add it to `TRACKS`, then run `npm run test:tracks` to check it never runs into itself and every marble can finish. Note that changing a track changes how its old races replay.
+Tracks live in `src/game/tracks.ts` as data: a theme (colours), a list of sections (`st(len, width, slope)`, `ar(degrees, radius, slope)`, `mk('name')`) and obstacles placed relative to named marks. Add it to `TRACKS`, then run `npm run test:tracks` to check it never runs into itself and every marble can finish. Obstacle kinds include bumpers, spinners, wedges, gates, boosts, dividers, `hammer` (a pendulum with a wedge head) and `maze` (a turntable with ring walls). A marble that makes no progress for 9 s is moved 3 m ahead, and `test:tracks` prints how often that happens (`unstick=`); keep it near zero. Note that changing a track changes how its old races replay.
 
 ## Scripts
 

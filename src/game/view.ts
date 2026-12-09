@@ -187,6 +187,41 @@ export class View {
           const mat = p.style === 'gate' ? new THREE.MeshStandardMaterial({ map: stripes, roughness: 0.4 }) : p.style === 'slider' ? new THREE.MeshStandardMaterial({ color: '#2f6fe8', roughness: 0.35 }) : navy;
           add(p, new THREE.Mesh(new THREE.BoxGeometry(p.half.x * 2, p.half.y * 2, p.half.z * 2), mat)); break;
         }
+        case 'hammer': {
+          // static frame over the track, then the moving arm and wedge head
+          const fr = new THREE.Group(); fr.position.copy(p.frame.pivot); fr.quaternion.copy(p.frame.quat); scene.add(fr);
+          const frameM = new THREE.MeshStandardMaterial({ color: '#2a3a55', roughness: 0.5 });
+          const top = p.len + 0.31;
+          for (const sg of [-1, 1]) { const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, top + 0.4, 0.14), frameM); post.position.set(sg * (p.frame.span + 0.12), -(top + 0.4) / 2 + 0.2, 0); post.castShadow = true; fr.add(post); }
+          const beam = new THREE.Mesh(new THREE.BoxGeometry(p.frame.span * 2 + 0.38, 0.16, 0.18), frameM); beam.position.y = 0.12; fr.add(beam);
+          const g = new THREE.Group();
+          const arm = new THREE.Mesh(new THREE.BoxGeometry(0.1, p.len, 0.1), new THREE.MeshStandardMaterial({ map: stripes, roughness: 0.4 }));
+          arm.position.y = -p.len / 2; g.add(arm);
+          const v = p.head, faces = [[0, 2, 4, 6], [1, 3, 5, 7], [0, 1, 3, 2], [2, 3, 5, 4], [4, 5, 7, 6], [6, 7, 1, 0]];
+          const pos: number[] = [];
+          for (const fc of faces) for (const k of [fc[0], fc[1], fc[2], fc[0], fc[2], fc[3]]) pos.push(v[k].x, v[k].y, v[k].z);
+          const hg = new THREE.BufferGeometry(); hg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); hg.computeVertexNormals();
+          g.add(new THREE.Mesh(hg, new THREE.MeshStandardMaterial({ color: '#e8344e', roughness: 0.3, side: THREE.DoubleSide })));
+          add(p, g); break;
+        }
+        case 'maze': {
+          const g = new THREE.Group();
+          const tex = canvasTex(512, 512, (c, w) => {
+            const r = c.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2);
+            r.addColorStop(0, '#ffd23f'); r.addColorStop(1, '#ff9a2e'); c.fillStyle = r; c.fillRect(0, 0, w, w);
+            c.strokeStyle = 'rgba(42,58,85,.35)'; c.lineWidth = 10;
+            for (let k = 0; k < 16; k++) { c.beginPath(); c.moveTo(w / 2, w / 2); c.lineTo(w / 2 + Math.cos(k * Math.PI / 8) * w / 2, w / 2 + Math.sin(k * Math.PI / 8) * w / 2); c.stroke(); }
+          });
+          const disc = new THREE.Mesh(new THREE.CylinderGeometry(p.rad, p.rad, 0.1, 64), [new THREE.MeshStandardMaterial({ color: '#2a3a55' }), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5 }), new THREE.MeshStandardMaterial({ color: '#2a3a55' })]);
+          disc.receiveShadow = true; g.add(disc);
+          const wallM = new THREE.MeshStandardMaterial({ color: '#2a3a55', roughness: 0.4 }), capM = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.4 });
+          for (const w of p.walls) {
+            const m = new THREE.Mesh(new THREE.BoxGeometry(w.len, 0.48, 0.12), wallM); m.position.set(w.x, 0.29, w.z); m.rotation.y = w.yaw; g.add(m);
+            const cap = new THREE.Mesh(new THREE.BoxGeometry(w.len, 0.04, 0.14), capM); cap.position.set(w.x, 0.54, w.z); cap.rotation.y = w.yaw; g.add(cap);
+          }
+          const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.5, 24), new THREE.MeshStandardMaterial({ color: '#e8344e' })); hub.position.y = 0.3; g.add(hub);
+          add(p, g); break;
+        }
         case 'boost': {
           const rows = (h: number) => { const r: [THREE.Vector3, THREE.Vector3, number][] = []; for (let x = 0; x <= p.len + 1e-6; x += 0.25) r.push([sim.track.point(p.s + x, p.l - p.w / 2, h), sim.track.point(p.s + x, p.l + p.w / 2, h), -x]); return r; };
           this.strip(rows(0.008), padMat, false); this.strip(rows(0.014), boostMat, false);
@@ -308,7 +343,7 @@ export class View {
     for (const { racer, mesh } of this.marbles) { mesh.position.copy(racer.body.translation() as THREE.Vector3Like); mesh.quaternion.copy(racer.body.rotation() as THREE.QuaternionLike); }
     for (const o of this.propObjs) {
       const p = o.prop;
-      if (p.kind === 'spinner' || p.kind === 'bar') { o.obj.position.copy(p.body.translation() as THREE.Vector3Like); o.obj.quaternion.copy(p.body.rotation() as THREE.QuaternionLike); }
+      if (p.kind === 'spinner' || p.kind === 'bar' || p.kind === 'hammer' || p.kind === 'maze') { o.obj.position.copy(p.body.translation() as THREE.Vector3Like); o.obj.quaternion.copy(p.body.rotation() as THREE.QuaternionLike); }
       else if (p.kind === 'bumper' && o.ring) { p.flash = Math.max(0, p.flash - dt * 3); o.ring.emissiveIntensity = 0.3 + p.flash * 3; o.obj.scale.setScalar(1 + p.flash * 0.08); }
     }
     this.boostTex.offset.y = (this.boostTex.offset.y + dt * 2.5) % 1;

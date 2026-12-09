@@ -15,7 +15,7 @@ for (let trial = 0; trial < 20; trial++) {
   const meets = new Map<string, string[]>(), races = new Map<string, number>();
   for (const f of s.fixtures) for (const a of f.marbles) { races.set(a, (races.get(a) ?? 0) + 1); for (const b of f.marbles) if (a < b) meets.set(a + '|' + b, [...(meets.get(a + '|' + b) ?? []), f.track]); }
   const days = [...new Map(s.fixtures.map(f => [`${f.round}-${f.day}`, f])).values()];
-  const perRound = [1, 2, 3].map(r => TRACKS.map(t => s.fixtures.filter(f => f.round === r && f.track === t.id).length));
+  const perRound = [1, 2, 3].map(r => s.trackOrder.map(t => s.fixtures.filter(f => f.round === r && f.track === t).length));
   const results = {
     count: s.fixtures.length === 90 && meets.size === 300,
     pairsPerTrack: [...meets.values()].every(v => v.length === 3 && new Set(v).size === 3),

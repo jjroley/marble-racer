@@ -31,12 +31,13 @@ export function affineRound(ids: string[]): string[][][] {
  * A season is 18 matchdays of 5 races. The groups of five come from the affine plane, so across the
  * 6 matchdays of a round every pair of marbles meets exactly once. Each matchday is held on one track,
  * and each group's three meetings (one per round) land on three different tracks, so every pair meets
- * once on each track. Tracks rotate from matchday to matchday instead of a whole round on one track.
+ * once on each track. Each season uses 3 of the tracks, rotating through all of them. Tracks rotate from matchday to matchday instead of a whole round on one track.
  */
 export function newSeason(save: SaveData): SeasonState {
   const n = (save.archive.at(-1)?.n ?? save.season?.n ?? 0) + 1;
   const rng = makeRng(newSeed());
-  const trackOrder = shuffle(TRACKS.map(t => t.id), rng);
+  // 3 of the tracks per season, rotating so each track sits out in turn and every track gets equal time
+  const trackOrder = shuffle([0, 1, 2].map(i => TRACKS[((n - 1) * 3 + i) % TRACKS.length].id), rng);
   const classes = affineRound(shuffle(idsOf(save), rng)); // 6 parallel classes x 5 groups
   const fixtures: Fixture[] = [];
   let lastTrack = '';
