@@ -5,11 +5,12 @@ const STEP = 0.5; // metres between track samples
 
 /** One piece of a track layout. Slopes are drop per metre. */
 export type Section =
-  | { k: 'straight'; len: number; w?: number; slope?: number }
+  /** open: no floor or walls (a drum supplies them). wave: [height, count] humps for moguls. */
+  | { k: 'straight'; len: number; w?: number; slope?: number; open?: boolean; wave?: [number, number] }
   | { k: 'arc'; deg: number; r: number; slope?: number }
   | { k: 'mark'; name: string };
 
-export interface Sample { p: Vector3; h: number; w: number; s: number; k: number }
+export interface Sample { p: Vector3; h: number; w: number; s: number; k: number; open?: boolean }
 export interface TrackPoint { p: Vector3; h: number; w: number; fwd: Vector3; right: Vector3; i: number }
 
 export const rightOf = (h: number) => new Vector3(Math.cos(h), 0, -Math.sin(h));
@@ -22,16 +23,21 @@ export class TrackPath {
 
   constructor(sections: Section[], startWidth: number) {
     let x = 0, y = 0, z = 0, h = 0, s = 0, w = startWidth;
-    const push = (k: number) => this.samples.push({ p: new Vector3(x, y, z), h, w, s, k });
+    let lift = 0, open = false;
+    const push = (k: number) => this.samples.push({ p: new Vector3(x, y + lift, z), h, w, s, k, open });
     push(0.1);
     for (const sec of sections) {
       if (sec.k === 'mark') { this.marks[sec.name] = s; continue; }
       const k = sec.slope ?? 0.18;
       if (sec.k === 'straight') {
-        const w0 = w, w1 = sec.w ?? w, n = Math.max(1, Math.ceil(sec.len / STEP)), d = sec.len / n;
+        const w0 = w, w1 = sec.w ?? w, n = Math.max(1, Math.ceil(sec.len / (sec.wave ? STEP / 2 : STEP))), d = sec.len / n;
+        open = !!sec.open;
         for (let i = 1; i <= n; i++) {
-          x += Math.sin(h) * d; z += Math.cos(h) * d; y -= k * d; s += d; w = w0 + (w1 - w0) * i / n; push(k);
+          x += Math.sin(h) * d; z += Math.cos(h) * d; y -= k * d; s += d; w = w0 + (w1 - w0) * i / n;
+          lift = sec.wave ? sec.wave[0] * Math.sin(Math.PI * sec.wave[1] * i / n) ** 2 : 0;
+          push(k);
         }
+        open = false; lift = 0;
       } else {
         const a = sec.deg * Math.PI / 180, len = Math.abs(a) * sec.r, n = Math.ceil(len / STEP), d = len / n, da = a / n;
         for (let i = 1; i <= n; i++) {

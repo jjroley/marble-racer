@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
 import { UP, frameOf, rightOf } from './path';
 import { Sim, R, FT, WT, WH, type Racer, type Prop } from './sim';
 import { marbleCanvas } from './marbles';
@@ -26,7 +27,7 @@ export class View {
   view: CamView = 'chase';
   private sim!: Sim;
   private sun!: THREE.DirectionalLight;
-  private propObjs: { prop: Prop; obj: THREE.Object3D; ring?: THREE.MeshStandardMaterial }[] = [];
+  private propObjs: { prop: Prop; obj: THREE.Object3D; ring?: THREE.MeshStandardMaterial; fade?: THREE.Material[] }[] = [];
   private marbles: { racer: Racer; mesh: THREE.Mesh }[] = [];
   private lamps: { mat: THREE.MeshStandardMaterial; glow: THREE.Sprite; pulse: number }[] = [];
   private boostTex!: THREE.CanvasTexture;
@@ -71,9 +72,10 @@ export class View {
     ({ scene: this.scene, sun: this.sun, propObjs: this.propObjs, lamps: this.lamps, boostTex: this.boostTex } = b);
   }
 
-  private strip(rows: [THREE.Vector3, THREE.Vector3, number][], mat: THREE.Material, shadow = true) {
+  /** A ribbon through rows of point pairs. A row whose fourth item is false starts a new piece (gaps under drums). */
+  private strip(rows: [THREE.Vector3, THREE.Vector3, number, boolean?][], mat: THREE.Material, shadow = true) {
     const pos: number[] = [], uv: number[] = [], idx: number[] = [];
-    rows.forEach(([A, B, v], i) => { pos.push(A.x, A.y, A.z, B.x, B.y, B.z); uv.push(0, v, 1, v); if (i) { const o = (i - 1) * 2; idx.push(o, o + 1, o + 2, o + 1, o + 3, o + 2); } });
+    rows.forEach(([A, B, v, join], i) => { pos.push(A.x, A.y, A.z, B.x, B.y, B.z); uv.push(0, v, 1, v); if (i && join !== false) { const o = (i - 1) * 2; idx.push(o, o + 1, o + 2, o + 1, o + 3, o + 2); } });
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
     const m = new THREE.Mesh(g, mat); m.receiveShadow = shadow; this.scene.add(m); return m;
   }
@@ -91,19 +93,19 @@ export class View {
     const matSide = new THREE.MeshStandardMaterial({ color: th.side, roughness: 0.6, side: DS });
     const matGlass = new THREE.MeshStandardMaterial({ color: '#fff', roughness: 0.1, transparent: true, opacity: 0.26, depthWrite: false, side: DS });
     const matCap = new THREE.MeshStandardMaterial({ color: '#fff', roughness: 0.35, side: DS });
-    const top: [THREE.Vector3, THREE.Vector3, number][] = [], bot: typeof top = [];
+    const top: [THREE.Vector3, THREE.Vector3, number, boolean?][] = [], bot: typeof top = [];
     const side = () => [[], []] as (typeof top)[];
     const wl = side(), wo = side(), cap = side(), edge = side();
     for (const q of S) {
-      const r = rightOf(q.h), hw = q.w / 2, v = q.s / 3;
+      const r = rightOf(q.h), hw = q.w / 2, v = q.s / 3, j0 = !q.open;
       const at = (l: number, y: number) => q.p.clone().addScaledVector(r, l).addScaledVector(UP, y);
-      top.push([at(-hw - WT, 0.002), at(hw + WT, 0.002), v]);
-      bot.push([at(-hw - WT, -FT), at(hw + WT, -FT), v]);
+      top.push([at(-hw - WT, 0.002), at(hw + WT, 0.002), v, j0]);
+      bot.push([at(-hw - WT, -FT), at(hw + WT, -FT), v, j0]);
       [-1, 1].forEach((sg, j) => {
-        wl[j].push([at(sg * hw, 0), at(sg * hw, WH), v]);
-        wo[j].push([at(sg * (hw + WT), 0), at(sg * (hw + WT), WH), v]);
-        cap[j].push([at(sg * hw, WH), at(sg * (hw + WT), WH), v]);
-        edge[j].push([at(sg * (hw + WT), -FT), at(sg * (hw + WT), 0.002), v]);
+        wl[j].push([at(sg * hw, 0), at(sg * hw, WH), v, j0]);
+        wo[j].push([at(sg * (hw + WT), 0), at(sg * (hw + WT), WH), v, j0]);
+        cap[j].push([at(sg * hw, WH), at(sg * (hw + WT), WH), v, j0]);
+        edge[j].push([at(sg * (hw + WT), -FT), at(sg * (hw + WT), 0.002), v, j0]);
       });
     }
     this.strip(top, matFloor); this.strip(bot, matSide);
@@ -137,7 +139,7 @@ export class View {
     this.boostTex.wrapS = this.boostTex.wrapT = THREE.RepeatWrapping;
     const boostMat = new THREE.MeshBasicMaterial({ map: this.boostTex, color: '#5ff2ff', transparent: true, depthWrite: false, side: THREE.DoubleSide });
     const padMat = new THREE.MeshBasicMaterial({ color: '#0b5a7a', transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide });
-    const add = (prop: Prop, obj: THREE.Object3D, ring?: THREE.MeshStandardMaterial) => { obj.traverse(o => { o.castShadow = true; }); scene.add(obj); this.propObjs.push({ prop, obj, ring }); };
+    const add = (prop: Prop, obj: THREE.Object3D, ring?: THREE.MeshStandardMaterial, fade?: THREE.Material[]) => { obj.traverse(o => { o.castShadow = true; }); scene.add(obj); this.propObjs.push({ prop, obj, ring, fade }); };
 
     for (const p of sim.props) {
       switch (p.kind) {
@@ -188,39 +190,65 @@ export class View {
           add(p, new THREE.Mesh(new THREE.BoxGeometry(p.half.x * 2, p.half.y * 2, p.half.z * 2), mat)); break;
         }
         case 'hammer': {
-          // static frame over the track, then the moving arm and wedge head
+          // static gantry over the track, then the swinging arm and its wedge head
           const fr = new THREE.Group(); fr.position.copy(p.frame.pivot); fr.quaternion.copy(p.frame.quat); scene.add(fr);
-          const frameM = new THREE.MeshStandardMaterial({ color: '#2a3a55', roughness: 0.5 });
-          const top = p.len + 0.31;
-          for (const sg of [-1, 1]) { const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, top + 0.4, 0.14), frameM); post.position.set(sg * (p.frame.span + 0.12), -(top + 0.4) / 2 + 0.2, 0); post.castShadow = true; fr.add(post); }
-          const beam = new THREE.Mesh(new THREE.BoxGeometry(p.frame.span * 2 + 0.38, 0.16, 0.18), frameM); beam.position.y = 0.12; fr.add(beam);
+          const top = p.len + 0.33;
+          for (const sg of [-1, 1]) { const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, top + 0.4, 0.16), navy); post.position.set(sg * (p.frame.span + 0.12), -(top + 0.4) / 2 + 0.2, 0); post.castShadow = true; fr.add(post); }
+          const beam = new THREE.Mesh(new THREE.BoxGeometry(p.frame.span * 2 + 0.4, 0.18, 0.2), navy); beam.position.y = 0.14; fr.add(beam);
+          const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.5, 16), yellowGlow); axle.rotation.x = Math.PI / 2; fr.add(axle);
           const g = new THREE.Group();
           const arm = new THREE.Mesh(new THREE.BoxGeometry(0.1, p.len, 0.1), new THREE.MeshStandardMaterial({ map: stripes, roughness: 0.4 }));
           arm.position.y = -p.len / 2; g.add(arm);
-          const v = p.head, faces = [[0, 2, 4, 6], [1, 3, 5, 7], [0, 1, 3, 2], [2, 3, 5, 4], [4, 5, 7, 6], [6, 7, 1, 0]];
-          const pos: number[] = [];
-          for (const fc of faces) for (const k of [fc[0], fc[1], fc[2], fc[0], fc[2], fc[3]]) pos.push(v[k].x, v[k].y, v[k].z);
-          const hg = new THREE.BufferGeometry(); hg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); hg.computeVertexNormals();
-          g.add(new THREE.Mesh(hg, new THREE.MeshStandardMaterial({ color: '#e8344e', roughness: 0.3, side: THREE.DoubleSide })));
+          g.add(new THREE.Mesh(new ConvexGeometry(p.head), new THREE.MeshStandardMaterial({ color: '#e8344e', roughness: 0.3, metalness: 0.2 })));
           add(p, g); break;
         }
-        case 'maze': {
-          const g = new THREE.Group();
-          const tex = canvasTex(512, 512, (c, w) => {
-            const r = c.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2);
-            r.addColorStop(0, '#ffd23f'); r.addColorStop(1, '#ff9a2e'); c.fillStyle = r; c.fillRect(0, 0, w, w);
-            c.strokeStyle = 'rgba(42,58,85,.35)'; c.lineWidth = 10;
-            for (let k = 0; k < 16; k++) { c.beginPath(); c.moveTo(w / 2, w / 2); c.lineTo(w / 2 + Math.cos(k * Math.PI / 8) * w / 2, w / 2 + Math.sin(k * Math.PI / 8) * w / 2); c.stroke(); }
-          });
-          const disc = new THREE.Mesh(new THREE.CylinderGeometry(p.rad, p.rad, 0.1, 64), [new THREE.MeshStandardMaterial({ color: '#2a3a55' }), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5 }), new THREE.MeshStandardMaterial({ color: '#2a3a55' })]);
-          disc.receiveShadow = true; g.add(disc);
-          const wallM = new THREE.MeshStandardMaterial({ color: '#2a3a55', roughness: 0.4 }), capM = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.4 });
-          for (const w of p.walls) {
-            const m = new THREE.Mesh(new THREE.BoxGeometry(w.len, 0.48, 0.12), wallM); m.position.set(w.x, 0.29, w.z); m.rotation.y = w.yaw; g.add(m);
-            const cap = new THREE.Mesh(new THREE.BoxGeometry(w.len, 0.04, 0.14), capM); cap.position.set(w.x, 0.54, w.z); cap.rotation.y = w.yaw; g.add(cap);
+        case 'drum': {
+          const g = new THREE.Group(), brass = new THREE.MeshStandardMaterial({ color: '#d9a52b', roughness: 0.3, metalness: 0.6 });
+          const glass = new THREE.MeshStandardMaterial({ color: '#cfefff', roughness: 0.05, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide });
+          const tube = new THREE.Mesh(new THREE.CylinderGeometry(p.rad + 0.06, p.rad + 0.06, p.len, 48, 1, true), glass); tube.rotation.x = Math.PI / 2; g.add(tube);
+          for (let k = 0; k <= 4; k++) { const ring = new THREE.Mesh(new THREE.TorusGeometry(p.rad + 0.1, 0.07, 8, 48), brass); ring.position.z = -p.len / 2 + k * p.len / 4; g.add(ring); }
+          for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4, rib = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, p.len), brass); rib.position.set((p.rad + 0.1) * Math.cos(a), (p.rad + 0.1) * Math.sin(a), 0); g.add(rib); }
+          const finM = new THREE.MeshStandardMaterial({ color: '#e8344e', roughness: 0.4 });
+          for (const fn of p.fins) {
+            const m = new THREE.Mesh(new THREE.BoxGeometry(0.1, fn.h, fn.len), finM), r = p.rad - fn.h / 2;
+            m.position.set(r * Math.cos(fn.a), r * Math.sin(fn.a), fn.z);
+            m.quaternion.setFromAxisAngle(new V3(0, 0, 1), fn.a - Math.PI / 2).multiply(new THREE.Quaternion().setFromAxisAngle(new V3(0, 1, 0), fn.yaw)); g.add(m);
           }
-          const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.5, 24), new THREE.MeshStandardMaterial({ color: '#e8344e' })); hub.position.y = 0.3; g.add(hub);
-          add(p, g); break;
+          const seg = Math.PI * 2 / p.lip.gaps;
+          for (let k = 0; k < p.lip.gaps; k++) {
+            const lip = new THREE.Mesh(new THREE.RingGeometry(p.rad - p.lip.h, p.rad + 0.06, 24, 1, k * seg + p.lip.gapA / 2, seg - p.lip.gapA), new THREE.MeshStandardMaterial({ color: '#2a3a55', side: THREE.DoubleSide }));
+            lip.position.z = p.len / 2 - 0.08; g.add(lip);
+          }
+          add(p, g);
+          const cap = new THREE.Mesh(new THREE.RingGeometry(p.rad - 0.6, p.rad + 0.18, 40, 1, -Math.PI / 2 + p.cap.open, Math.PI * 2 - 2 * p.cap.open), new THREE.MeshStandardMaterial({ color: '#d9a52b', roughness: 0.3, metalness: 0.6, side: THREE.DoubleSide }));
+          cap.position.copy(p.cap.c); cap.quaternion.copy(p.cap.q); scene.add(cap);
+          break;
+        }
+        case 'piston': {
+          const top = canvasTex(64, 64, (c, w) => { c.fillStyle = '#ffd23f'; c.fillRect(0, 0, w, w); c.fillStyle = '#1b2333'; for (let x = -w; x < w; x += 16) { c.beginPath(); c.moveTo(x, w); c.lineTo(x + 8, w); c.lineTo(x + w + 8, 0); c.lineTo(x + w, 0); c.fill(); } });
+          const side = new THREE.MeshStandardMaterial({ color: '#8b97a8', roughness: 0.35, metalness: 0.5 }), topM = new THREE.MeshStandardMaterial({ map: top, roughness: 0.5 });
+          add(p, new THREE.Mesh(new THREE.BoxGeometry(p.size, p.hh * 2, p.size), [side, side, topM, side, side, side]));
+          const pad = new THREE.Mesh(new THREE.PlaneGeometry(p.size + 0.08, p.size + 0.08), new THREE.MeshBasicMaterial({ color: '#2b2f38' }));
+          pad.position.copy(p.pad.p); pad.quaternion.copy(p.pad.q).multiply(new THREE.Quaternion().setFromAxisAngle(new V3(1, 0, 0), -Math.PI / 2)); pad.translateZ(0.006); scene.add(pad);
+          break;
+        }
+        case 'wheel': {
+          const fr = new THREE.Group(); fr.position.copy(p.frame.hub); fr.quaternion.copy(p.frame.q); scene.add(fr);
+          for (const sg of [-1, 1]) for (const lean of [-1, 1]) {
+            const leg = new THREE.Mesh(new THREE.BoxGeometry(0.12, p.rad + 0.6, 0.12), navy); leg.position.set(sg * (p.frame.span + 0.1), -(p.rad + 0.13) / 2 - 0.1, lean * 0.35); leg.rotation.x = lean * 0.3; leg.castShadow = true; fr.add(leg);
+          }
+          const g = new THREE.Group(), wood = new THREE.MeshStandardMaterial({ color: '#2f6fe8', roughness: 0.45 }), gold = yellowGlow.clone();
+          const hw = Math.max(...p.paddles.map(d => Math.abs(d.x) + d.hx)), n = p.paddles.length;
+          const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, hw * 2 + 0.3, 20), gold); hub.rotation.z = Math.PI / 2; g.add(hub);
+          p.paddles.forEach((d, k) => {
+            const a = k * Math.PI * 2 / n, r = (0.25 + p.rad) / 2, pad = new THREE.Mesh(new THREE.BoxGeometry(d.hx * 2, p.rad - 0.25, 0.1), wood);
+            pad.position.set(d.x, r * Math.cos(a), r * Math.sin(a)); pad.rotation.x = a; g.add(pad);
+          });
+          for (const sg of [-1, 1]) { const rim = new THREE.Mesh(new THREE.TorusGeometry(p.rad - 0.05, 0.05, 8, 40), gold); rim.rotation.y = Math.PI / 2; rim.position.x = sg * hw; g.add(rim); }
+          add(p, g, undefined, [wood, gold]); break;
+        }
+        case 'flipper': {
+          add(p, new THREE.Mesh(new ConvexGeometry(p.pts), new THREE.MeshStandardMaterial({ color: '#fff', roughness: 0.25, emissive: '#e8344e', emissiveIntensity: 0.25 }))); break;
         }
         case 'boost': {
           const rows = (h: number) => { const r: [THREE.Vector3, THREE.Vector3, number][] = []; for (let x = 0; x <= p.len + 1e-6; x += 0.25) r.push([sim.track.point(p.s + x, p.l - p.w / 2, h), sim.track.point(p.s + x, p.l + p.w / 2, h), -x]); return r; };
@@ -343,8 +371,15 @@ export class View {
     for (const { racer, mesh } of this.marbles) { mesh.position.copy(racer.body.translation() as THREE.Vector3Like); mesh.quaternion.copy(racer.body.rotation() as THREE.QuaternionLike); }
     for (const o of this.propObjs) {
       const p = o.prop;
-      if (p.kind === 'spinner' || p.kind === 'bar' || p.kind === 'hammer' || p.kind === 'maze') { o.obj.position.copy(p.body.translation() as THREE.Vector3Like); o.obj.quaternion.copy(p.body.rotation() as THREE.QuaternionLike); }
-      else if (p.kind === 'bumper' && o.ring) { p.flash = Math.max(0, p.flash - dt * 3); o.ring.emissiveIntensity = 0.3 + p.flash * 3; o.obj.scale.setScalar(1 + p.flash * 0.08); }
+      if ('body' in p) { o.obj.position.copy(p.body.translation() as THREE.Vector3Like); o.obj.quaternion.copy(p.body.rotation() as THREE.QuaternionLike); }
+      if (o.fade) {
+        // a paddle wheel goes see-through when the camera passes through it
+        const rel = this.cam.position.clone().sub(o.obj.position), ax = new V3(1, 0, 0).applyQuaternion(o.obj.quaternion);
+        const off = rel.clone().addScaledVector(ax, -rel.dot(ax)).length(), rad = (o.prop as { rad: number }).rad;
+        const op = Math.min(1, Math.max(0.12, (off - rad - 0.2) / 1.4));
+        for (const m of o.fade) { if (m.transparent !== op < 1) { m.transparent = op < 1; m.depthWrite = op >= 1; m.needsUpdate = true; } m.opacity = op; }
+      }
+      if (p.kind === 'bumper' && o.ring) { p.flash = Math.max(0, p.flash - dt * 3); o.ring.emissiveIntensity = 0.3 + p.flash * 3; o.obj.scale.setScalar(1 + p.flash * 0.08); }
     }
     this.boostTex.offset.y = (this.boostTex.offset.y + dt * 2.5) % 1;
     for (const L of this.lamps) if (L.pulse) { L.pulse = Math.max(0, L.pulse - dt); L.glow.scale.setScalar(1 + Math.sin(performance.now() / 120) * 0.15 * L.pulse + 0.2 * L.pulse); }

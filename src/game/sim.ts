@@ -36,13 +36,19 @@ export type Prop =
   | { kind: 'spinner'; body: RAPIER.RigidBody; rad: number }
   | { kind: 'bar'; body: RAPIER.RigidBody; half: Vector3; style: 'gate' | 'slider' | 'start' }
   | { kind: 'boost'; s: number; len: number; l: number; w: number }
-  | { kind: 'hammer'; body: RAPIER.RigidBody; len: number; w: number; head: Vector3[]; frame: { pivot: Vector3; quat: Quaternion; span: number } }
-  | { kind: 'maze'; body: RAPIER.RigidBody; rad: number; walls: { x: number; z: number; yaw: number; len: number }[] };
+  | { kind: 'hammer'; body: RAPIER.RigidBody; len: number; head: Vector3[]; frame: { pivot: Vector3; quat: Quaternion; span: number } }
+  | { kind: 'drum'; body: RAPIER.RigidBody; rad: number; len: number; fins: Fin[]; lip: { gaps: number; gapA: number; h: number }; cap: { c: Vector3; q: Quaternion; open: number } }
+  | { kind: 'piston'; body: RAPIER.RigidBody; size: number; hh: number; pad: { p: Vector3; q: Quaternion } }
+  | { kind: 'wheel'; body: RAPIER.RigidBody; rad: number; paddles: { x: number; hx: number }[]; frame: { hub: Vector3; q: Quaternion; span: number } }
+  | { kind: 'flipper'; body: RAPIER.RigidBody; pts: Vector3[] };
+/** A baffle inside a drum: angle round the drum, position along it, height, length and twist. */
+export interface Fin { a: number; z: number; h: number; len: number; yaw: number }
 type BumperProp = Extract<Prop, { kind: 'bumper' }>;
 
 type Pose = { p: Vector3; q: Quaternion };
-type Events = { finish: (r: Racer) => void; count: (label: string) => void; bump: (p: Prop) => void; done: () => void };
+type Events = { finish: (r: Racer) => void; count: (label: string) => void; bump: (p: Prop) => void; done: () => void; unstick: (r: Racer, at: number) => void };
 
+const range = (n: number) => Array.from({ length: n }, (_, i) => i);
 const qOf = (f: Frame) => new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(f.X, f.Y, f.Z));
 const { Min, Max } = RAPIER.CoefficientCombineRule;
 
@@ -72,7 +78,7 @@ export class Sim {
   private racerByCollider = new Map<number, Racer>();
   private eq = new RAPIER.EventQueue(true);
   private rng: Rng;
-  private listeners: { [K in keyof Events]: Events[K][] } = { finish: [], count: [], bump: [], done: [] };
+  private listeners: { [K in keyof Events]: Events[K][] } = { finish: [], count: [], bump: [], done: [], unstick: [] };
 
   constructor(readonly spec: TrackSpec, defs: RacerDef[], readonly seed: number) {
     this.rng = makeRng(seed);
@@ -111,13 +117,14 @@ export class Sim {
     S.forEach((q, i) => {
       const r = rightOf(q.h), hw = q.w / 2 + WT;
       for (const sg of [-1, 1]) { const p = q.p.clone().addScaledVector(r, sg * hw); v.push(p.x, p.y, p.z); }
-      if (i) { const a = (i - 1) * 2; tri(a, a + 1, a + 2); tri(a + 1, a + 3, a + 2); }
+      if (i && !q.open) { const a = (i - 1) * 2; tri(a, a + 1, a + 2); tri(a + 1, a + 3, a + 2); }
     });
     world.createCollider(RAPIER.ColliderDesc.trimesh(new Float32Array(v), new Uint32Array(ix), RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES)
       .setFriction(0.5).setRestitution(0.1).setRestitutionCombineRule(Min), this.fixed);
     // walls
     for (let i = 1; i < S.length; i++) {
       const a = S[i - 1], b = S[i];
+      if (b.open) continue;
       for (const sg of [-1, 1]) {
         const E0 = a.p.clone().addScaledVector(rightOf(a.h), sg * (a.w / 2 + WT / 2));
         const E1 = b.p.clone().addScaledVector(rightOf(b.h), sg * (b.w / 2 + WT / 2));
@@ -215,59 +222,107 @@ export class Sim {
         this.props.push({ kind: 'boost', s: m + o.at, len: o.len, l: o.l, w: o.w });
         break;
       case 'hammer': {
-        // pivot sits high above the track; the arm swings in the plane of the track (about its side axis)
-        const P0 = T.at(m + o.at), f = frameOf(P0.fwd), base = qOf(f), headH = 0.25;
-        const pivot = P0.p.clone().addScaledVector(P0.right, o.l).addScaledVector(f.Y, o.len + headH + 0.06);
-        const sideAxis = new Vector3(1, 0, 0), swing = new Quaternion();
-        const body = this.kinematic(t => ({ p: pivot, q: base.clone().multiply(swing.setFromAxisAngle(sideAxis, o.amp * Math.sin(t * Math.PI * 2 / o.period + o.phase))) }));
-        // wedge head: a diamond in profile, sharp edges pointing up and down the track
-        const hw = o.w / 2, head = [[0, -o.len + headH], [0.45, -o.len], [0, -o.len - headH], [-0.45, -o.len]].flatMap(([z, y]) => [new Vector3(-hw, y, z), new Vector3(hw, y, z)]);
+        // a pendulum hanging over the middle of the track, swinging wall to wall. Its head is a wedge in
+        // plan: the slanted faces shove a marble toward the tip, so the tip says whether it helps or hurts.
+        const P0 = T.at(m + o.at), f = frameOf(P0.fwd), base = qOf(f), hh = 0.28, hl = 0.75, hx = 0.36;
+        const pivot = P0.p.clone().addScaledVector(f.Y, o.len + hh + 0.05);
+        const amp = Math.asin(Math.min(0.85, (P0.w / 2 - 0.3) / o.len)), Z = new Vector3(0, 0, 1), swing = new Quaternion();
+        const body = this.kinematic(t => ({ p: pivot, q: base.clone().multiply(swing.setFromAxisAngle(Z, amp * Math.sin(t * Math.PI * 2 / o.period + o.phase))) }));
+        const y0 = -o.len - hh, y1 = -o.len + hh;
+        const head = [[0, o.dir * hl], [hx, -o.dir * hl], [-hx, -o.dir * hl]].flatMap(([x, z]) => [new Vector3(x, y0, z), new Vector3(x, y1, z)]);
         const hull = RAPIER.ColliderDesc.convexHull(new Float32Array(head.flatMap(v => [v.x, v.y, v.z])));
-        if (hull) world.createCollider(hull.setFriction(0).setFrictionCombineRule(Min).setRestitution(0.45), body);
-        world.createCollider(RAPIER.ColliderDesc.cuboid(0.05, o.len / 2 - headH / 2, 0.05).setTranslation(0, -o.len / 2 + headH / 2, 0).setFriction(0).setFrictionCombineRule(Min).setRestitution(0.5), body);
-        this.props.push({ kind: 'hammer', body, len: o.len, w: o.w, head, frame: { pivot, quat: base, span: P0.w / 2 + WT } });
+        if (hull) world.createCollider(hull.setFriction(0).setFrictionCombineRule(Min).setRestitution(0.5), body);
+        world.createCollider(RAPIER.ColliderDesc.cuboid(0.05, (o.len - hh) / 2, 0.05).setTranslation(0, -(o.len - hh) / 2, 0).setFriction(0).setFrictionCombineRule(Min).setRestitution(0.5), body);
+        this.props.push({ kind: 'hammer', body, len: o.len, head, frame: { pivot, quat: base, span: P0.w / 2 + WT } });
         break;
       }
-      case 'maze': {
-        // a turntable that fills the track; walls ride on it and carve the disc into rotating chambers
-        const P0 = T.at(m + o.at), f = frameOf(P0.fwd), base = qOf(f), up = new Vector3(0, 1, 0), spin = new Quaternion();
-        const c = P0.p.clone().addScaledVector(f.Y, -0.04);
-        const body = this.kinematic(t => ({ p: c, q: base.clone().multiply(spin.setFromAxisAngle(up, o.phase + o.speed * t)) }));
-        world.createCollider(RAPIER.ColliderDesc.cylinder(0.05, o.rad).setFriction(0.7).setRestitution(0.1).setRestitutionCombineRule(Min), body);
-        const walls: { x: number; z: number; yaw: number; len: number }[] = [];
-        const ring = (r: number, gaps: number, gapW: number, off: number) => {
-          const seg = (Math.PI * 2) / gaps;
-          for (let g = 0; g < gaps; g++) {
-            const a0 = off + g * seg + gapW / 2, a1 = off + (g + 1) * seg - gapW / 2, n = Math.max(2, Math.ceil((a1 - a0) * r / 0.55));
-            for (let k = 0; k < n; k++) {
-              const a = a0 + (k + 0.5) * (a1 - a0) / n, len = 2 * r * Math.sin((a1 - a0) / n / 2) + 0.04;
-              walls.push({ x: r * Math.cos(a), z: r * Math.sin(a), yaw: -a + Math.PI / 2, len });
-            }
+      case 'drum': {
+        // a glass barrel the track runs through (the section under it is open). Fins inside catch
+        // marbles, lift them and drop them; notches in the exit rim let them out a few at a time.
+        const A = T.at(m + o.at), B = T.at(m + o.at + o.len), d = B.p.clone().sub(A.p), f = frameOf(d), base = qOf(f), L = d.length();
+        const c = A.p.clone().add(B.p).multiplyScalar(0.5).addScaledVector(f.Y, o.rad - 0.04);
+        const Z = new Vector3(0, 0, 1), Y = new Vector3(0, 1, 0), spin = new Quaternion(), rz = (a: number) => new Quaternion().setFromAxisAngle(Z, a);
+        const body = this.kinematic(t => ({ p: c, q: base.clone().multiply(spin.setFromAxisAngle(Z, o.speed * t)) }));
+        const N = 28, th = 0.08;
+        for (let k = 0; k < N; k++) {
+          const a = k * Math.PI * 2 / N, r = o.rad + th;
+          world.createCollider(RAPIER.ColliderDesc.cuboid(o.rad * Math.tan(Math.PI / N) + 0.03, th, L / 2).setTranslation(r * Math.cos(a), r * Math.sin(a), 0).setRotation(rz(a - Math.PI / 2))
+            .setFriction(0.7).setRestitution(0.15).setRestitutionCombineRule(Min), body);
+        }
+        const lip = { gaps: o.gaps, gapA: 2.2 / o.rad, h: 0.4 };
+        const ring = (z: number, r0: number, r1: number, from: number, to: number, attach: (desc: RAPIER.ColliderDesc) => void) => {
+          const n = Math.max(1, Math.ceil((to - from) * r1 / 0.45)), da = (to - from) / n, rm = (r0 + r1) / 2;
+          for (let k = 0; k < n; k++) {
+            const a = from + (k + 0.5) * da;
+            attach(RAPIER.ColliderDesc.cuboid(r1 * Math.sin(da / 2) + 0.02, (r1 - r0) / 2, 0.06).setTranslation(rm * Math.cos(a), rm * Math.sin(a), z).setRotation(rz(a - Math.PI / 2)).setFriction(0.2).setRestitution(0.3));
           }
         };
-        const spoke = (r0: number, r1: number, a: number) => walls.push({ x: (r0 + r1) / 2 * Math.cos(a), z: (r0 + r1) / 2 * Math.sin(a), yaw: -a, len: r1 - r0 });
-        const R3 = o.rad - 0.2, R2 = R3 - 1.05, R1 = R2 - 1.0;
-        ring(R3, 4, 0.8, 0); ring(R2, 3, 0.9, 0.6); ring(R1, 2, 1.0, 1.3);
-        for (let k = 0; k < 4; k++) spoke(R2 + 0.08, R3 - 0.08, Math.PI / 4 + k * Math.PI / 2);
-        for (let k = 0; k < 3; k++) spoke(R1 + 0.08, R2 - 0.08, 0.2 + k * Math.PI * 2 / 3);
-        for (const w of walls) {
-          const q = new Quaternion().setFromAxisAngle(up, w.yaw);
-          world.createCollider(RAPIER.ColliderDesc.cuboid(w.len / 2, 0.24, 0.06).setTranslation(w.x, 0.05 + 0.24, w.z).setRotation(q)
-            .setFriction(0).setFrictionCombineRule(Min).setRestitution(0.4), body);
+        for (let g = 0; g < lip.gaps; g++) {
+          const seg = Math.PI * 2 / lip.gaps;
+          ring(L / 2 - 0.08, o.rad - lip.h, o.rad, g * seg + lip.gapA / 2, (g + 1) * seg - lip.gapA / 2, desc => world.createCollider(desc, body));
         }
-        world.createCollider(RAPIER.ColliderDesc.cylinder(0.25, 0.35).setTranslation(0, 0.3, 0).setFriction(0).setFrictionCombineRule(Min).setRestitution(0.6), body);
-        this.props.push({ kind: 'maze', body, rad: o.rad, walls });
-        // fill the four corners between the round disc and the straight walls so nothing can wedge there
-        const hw = P0.w / 2 + 0.02, at = (u: number, v: number) => c.clone().addScaledVector(f.Z, u).addScaledVector(f.X, v).addScaledVector(f.Y, 0.04 - 0.1);
-        // the last slice of each corner becomes a long diagonal guide, so nothing faces straight into the flow
-        const rr = o.rad + 0.03, angs = [0, 18, 36, 54, 72].map(d => d * Math.PI / 180), far = rr + 2.5;
-        for (const su of [-1, 1]) for (const sv of [-1, 1]) for (let k = 0; k < angs.length - 1; k++) {
-          const p0 = [su * rr * Math.sin(angs[k]), sv * rr * Math.cos(angs[k])], p1 = [su * rr * Math.sin(angs[k + 1]), sv * rr * Math.cos(angs[k + 1])];
-          const up = f.Y.clone().multiplyScalar(0.62), A = at(p0[0], p0[1]), B = at(p1[0], p1[1]), Aw = at(p0[0], sv * hw);
-          const Bw = k === angs.length - 2 ? at(su * far, sv * hw) : at(p1[0], sv * hw);
-          this.prism([A, B, Bw], up, '#8a6a1a');
-          if (Aw.distanceTo(A) > 0.02) this.prism([A, Bw, Aw], up, '#8a6a1a');
+        // fixed rim at the mouth, open at the bottom where the chute feeds in, so nothing spills back out
+        const open = Math.asin(Math.min(0.9, 1 / o.rad));
+        ring(-L / 2 - 0.08, o.rad - 0.6, o.rad + 0.05, -Math.PI / 2 + open, Math.PI * 1.5 - open, desc => {
+          const t = desc.translation, r = desc.rotation, wp = new Vector3(t.x, t.y, t.z).applyQuaternion(base).add(c);
+          const wq = base.clone().multiply(new Quaternion(r.x, r.y, r.z, r.w));
+          world.createCollider(desc.setTranslation(wp.x, wp.y, wp.z).setRotation(wq), this.fixed);
+        });
+        const rng = makeRng(o.seed), fins: Fin[] = [];
+        for (let i = 0; i < o.fins; i++) {
+          const fin: Fin = { a: rng() * Math.PI * 2, z: (rng() - 0.5) * (L - 1.8), h: 0.3 + rng() * 0.45, len: 0.5 + rng() * 1.1, yaw: (rng() - 0.5) * 1.2 };
+          const r = o.rad - fin.h / 2, q = rz(fin.a - Math.PI / 2).multiply(new Quaternion().setFromAxisAngle(Y, fin.yaw));
+          world.createCollider(RAPIER.ColliderDesc.cuboid(0.05, fin.h / 2, fin.len / 2).setTranslation(r * Math.cos(fin.a), r * Math.sin(fin.a), fin.z).setRotation(q).setFriction(0.3).setRestitution(0.35), body);
+          fins.push(fin);
         }
+        this.props.push({ kind: 'drum', body, rad: o.rad, len: L, fins, lip, cap: { c: c.clone().addScaledVector(f.Z, -L / 2 - 0.08), q: base, open } });
+        break;
+      }
+      case 'pistons': {
+        // a grid of blocks that rise out of the floor and sink back, in a pattern
+        const size = o.pitch - 0.1, hh = 0.4, rng = makeRng(o.rows * 97 + o.cols * 13 + Math.round(o.at * 10));
+        for (let r = 0; r < o.rows; r++) for (let k = 0; k < o.cols; k++) {
+          const P0 = T.at(m + o.at + r * (size + 0.14)), f = frameOf(P0.fwd), q = qOf(f), l = (k - (o.cols - 1) / 2) * o.pitch;
+          const pad = P0.p.clone().addScaledVector(P0.right, l);
+          const ph = o.pattern === 'wave' ? -r * 0.85 - k * 0.3 : o.pattern === 'checker' ? ((r + k) % 2) * Math.PI : o.pattern === 'diag' ? -(r + (o.cols - 1 - k)) * 0.7 : rng() * Math.PI * 2;
+          const w = Math.PI * 2 / o.period;
+          const body = this.kinematic(t => ({ p: pad.clone().addScaledVector(f.Y, o.lift * Math.max(0, Math.sin(w * t + ph)) - 0.02 - hh), q }));
+          world.createCollider(RAPIER.ColliderDesc.cuboid(size / 2, hh, size / 2).setFriction(0.5).setRestitution(0.2).setRestitutionCombineRule(Min), body);
+          this.props.push({ kind: 'piston', body, size, hh, pad: { p: pad, q } });
+        }
+        break;
+      }
+      case 'wheel': {
+        // a paddle wheel turning over the track. speed > 0 sweeps marbles on, speed < 0 throws them back.
+        const P0 = T.at(m + o.at), f = frameOf(P0.fwd), base = qOf(f), hub = P0.p.clone().addScaledVector(f.Y, o.rad + 0.13), hw = P0.w / 2 - 0.08;
+        const X = new Vector3(1, 0, 0), spin = new Quaternion();
+        const body = this.kinematic(t => ({ p: hub, q: base.clone().multiply(spin.setFromAxisAngle(X, o.phase - o.speed * t)) }));
+        // a wheel that pushes forward spans the track; one that throws marbles back has staggered paddles,
+        // each covering 60% of the width from alternate walls, so there's always a way past
+        const paddles = range(o.n).map(k => o.speed > 0 ? { x: 0, hx: hw } : { x: (k % 2 ? 1 : -1) * hw * 0.4, hx: hw * 0.6 });
+        paddles.forEach((pd, k) => {
+          const a = k * Math.PI * 2 / o.n, r = (0.25 + o.rad) / 2;
+          world.createCollider(RAPIER.ColliderDesc.cuboid(pd.hx, (o.rad - 0.25) / 2, 0.05).setTranslation(pd.x, r * Math.cos(a), r * Math.sin(a)).setRotation(new Quaternion().setFromAxisAngle(X, a))
+            .setFriction(0.2).setRestitution(0.3), body);
+        });
+        world.createCollider(RAPIER.ColliderDesc.cylinder(hw, 0.25).setRotation(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), Math.PI / 2)).setFriction(0).setRestitution(0.3), body);
+        this.props.push({ kind: 'wheel', body, rad: o.rad, paddles, frame: { hub, q: base, span: P0.w / 2 + WT } });
+        break;
+      }
+      case 'flipper': {
+        // a pinball flipper hinged at the wall: a quick flick back up the table, then a slow return
+        const P0 = T.at(m + o.at), f = frameOf(P0.fwd), base = qOf(f), sd = o.side;
+        const pivot = P0.p.clone().addScaledVector(P0.right, sd * (P0.w / 2 - 0.14)).addScaledVector(f.Y, 0.01);
+        const rest = sd * 0.6, up = -sd * 0.5, Y = new Vector3(0, 1, 0), turn = new Quaternion();
+        const ang = (t: number) => {
+          const p = (((t + o.phase) % o.period) + o.period) % o.period;
+          return p < 0.15 ? rest + (up - rest) * p / 0.15 : p < 0.35 ? up : p < 0.85 ? up + (rest - up) * (p - 0.35) / 0.5 : rest;
+        };
+        const body = this.kinematic(t => ({ p: pivot, q: base.clone().multiply(turn.setFromAxisAngle(Y, ang(t))) }));
+        const tip = -sd * o.len, pts = [[0, 0.17], [0, -0.17], [tip, 0.07], [tip, -0.07]].flatMap(([x, z]) => [new Vector3(x, 0, z), new Vector3(x, 0.3, z)]);
+        const hull = RAPIER.ColliderDesc.convexHull(new Float32Array(pts.flatMap(v => [v.x, v.y, v.z])));
+        if (hull) world.createCollider(hull.setFriction(0).setFrictionCombineRule(Min).setRestitution(0.6), body);
+        this.props.push({ kind: 'flipper', body, pts });
         break;
       }
       case 'divider': {
@@ -405,10 +460,10 @@ export class Sim {
           r.still = 0; this.stats.unjams++;
         }
       } else r.still = 0;
-      // Moving but going nowhere (riding the maze, batted back by a hammer over and over): after
+      // Moving but going nowhere (tumbling in a drum, batted back over and over): after
       // 9 s without new ground, set the marble down 3 m further on. Deterministic like everything else.
       if (r.s > r.best + 0.5) { r.best = r.s; r.bestAt = this.raceT; }
-      else if (this.raceT - r.bestAt > 9) { this.respawn(r, Math.min(this.slotStart - 0.5, r.best + 3)); r.best = r.s; r.bestAt = this.raceT; this.stats.unsticks++; return; }
+      else if (this.raceT - r.bestAt > 9) { this.emit('unstick', r, r.best); this.respawn(r, Math.min(this.slotStart - 0.5, r.best + 3)); r.best = r.s; r.bestAt = this.raceT; this.stats.unsticks++; return; }
       if (r.s > this.slotStart + 0.3) {
         r.fin = true; r.time = this.raceT; this.order.push(r); r.place = this.order.length;
         this.emit('finish', r);
